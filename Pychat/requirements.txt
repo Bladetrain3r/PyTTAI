@@ -5,11 +5,11 @@ anthropic>=0.40.0
 openai>=1.60.0
 google-genai>=1.0.0
 
-# Clipboard operations (optional but recommended)
+# Clipboard operations
 pyperclip>=1.8.2
 
-# Image clipboard / dimensions (optional)
-# Pillow>=10.0.0
+# Image clipboard / dimensions
+Pillow>=13.0.0
 
 # Development dependencies (uncomment for development)
 # pytest>=7.0.0

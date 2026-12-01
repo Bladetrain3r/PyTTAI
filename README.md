@@ -40,7 +40,11 @@ Providers are built on the official SDKs:
 - `anthropic>=0.40.0` (Claude)
 - `openai>=1.60.0` (ChatGPT, plus LM Studio/Ollama/xAI via OpenAI-compatible endpoints)
 - `google-genai>=1.0.0` (Gemini)
-- `pyperclip>=1.8.2` (clipboard; `Pillow` optional for image clipboard/resizing)
+- `pyperclip>=1.8.2` (clipboard)
+- `Pillow>=13.0.0` (image clipboard/resizing)
+
+On Linux, clipboard image access also requires a system clipboard utility such
+as `xclip` (X11) or `wl-clipboard` (Wayland).
 
 API keys can be set per provider in config, or via the conventional environment
 variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY`.
