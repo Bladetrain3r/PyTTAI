@@ -188,7 +188,6 @@ class OpenAIProvider(OpenAICompatibleProvider):
     DEFAULT_MODEL = "gpt-5"
     KEY_ENV_VARS = ("OPENAI_API_KEY",)
     REQUIRES_KEY = True
-    MAX_TOKENS_PARAM = "max_completion_tokens"
 
     # Reasoning-model families that reject custom temperature values
     NO_SAMPLING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
@@ -197,8 +196,8 @@ class OpenAIProvider(OpenAICompatibleProvider):
         super().__init__(config)
         self.name = "openai"
 
-    def _supports_sampling(self) -> bool:
-        return not self.model.startswith(self.NO_SAMPLING_PREFIXES)
+    def _supports_sampling(self, model: Optional[str] = None) -> bool:
+        return not (model or self.model).startswith(self.NO_SAMPLING_PREFIXES)
 
     def get_models(self) -> Optional[List[Dict]]:
         models = super().get_models()
@@ -206,6 +205,57 @@ class OpenAIProvider(OpenAICompatibleProvider):
             # Filter the long list down to chat-capable GPT models
             models = [m for m in models if "gpt" in m["id"].lower()]
         return models
+
+    @staticmethod
+    def _convert_input(messages: List[Dict]) -> List[Dict]:
+        """Convert internal chat messages to Responses API input items"""
+        converted = []
+        for message in messages:
+            content = message["content"]
+            if not isinstance(content, str):
+                content = [
+                    (
+                        {"type": "input_text", "text": part["text"]}
+                        if part.get("type") == "text"
+                        else {
+                            "type": "input_image",
+                            "image_url": part["image_url"]["url"],
+                        }
+                    )
+                    for part in content
+                    if part.get("type") in ("text", "image_url")
+                ]
+            converted.append({"role": message["role"], "content": content})
+        return converted
+
+    def stream_completion(self, messages: List[Dict], **kwargs) -> Generator[str, None, None]:
+        self.last_usage = None
+        model = kwargs.get("model", self.model)
+        params = {
+            "model": model,
+            "input": self._convert_input(messages),
+            "stream": True,
+            "store": False,
+            "max_output_tokens": kwargs.get(
+                "max_tokens", self.config.get("max_tokens", 4096)),
+        }
+        temperature = kwargs.get("temperature", self.config.get("temperature"))
+        if temperature is not None and self._supports_sampling(model):
+            params["temperature"] = temperature
+        reasoning = kwargs.get("reasoning", self.config.get("reasoning"))
+        if reasoning and reasoning != "off":
+            params["reasoning"] = {"effort": reasoning}
+
+        for event in self.client.responses.create(**params):
+            if getattr(event, "type", None) == "response.output_text.delta":
+                yield event.delta
+            response = getattr(event, "response", None)
+            usage = getattr(response, "usage", None)
+            if usage:
+                self.last_usage = {
+                    "input": usage.input_tokens,
+                    "output": usage.output_tokens,
+                }
 
 
 class XAIProvider(OpenAICompatibleProvider):

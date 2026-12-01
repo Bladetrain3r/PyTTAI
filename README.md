@@ -38,7 +38,7 @@ off a single prompt.
 ### Python Modules
 Providers are built on the official SDKs:
 - `anthropic>=0.40.0` (Claude)
-- `openai>=1.60.0` (ChatGPT, plus LM Studio/Ollama/xAI via OpenAI-compatible endpoints)
+- `openai>=1.66.0` (OpenAI Responses API; LM Studio/Ollama/xAI use compatible Chat Completions)
 - `google-genai>=1.0.0` (Gemini)
 - `pyperclip>=1.8.2` (clipboard; `Pillow` optional for image clipboard/resizing)
 
