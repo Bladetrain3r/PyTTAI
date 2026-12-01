@@ -13,6 +13,7 @@ XAI_API_KEY, GEMINI_API_KEY/GOOGLE_API_KEY).
 """
 
 import os
+import math
 from abc import ABC, abstractmethod
 from typing import Generator, List, Dict, Optional
 
@@ -64,6 +65,18 @@ class LLMProvider(ABC):
     def get_models(self) -> Optional[List[Dict]]:
         """Get available models from provider"""
         pass
+
+    def count_tokens(self, messages: List[Dict]) -> tuple:
+        """Estimate text tokens without counting encoded image bytes."""
+        chars = 0
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, str):
+                chars += len(content)
+            elif isinstance(content, list):
+                chars += sum(len(part.get("text", "")) for part in content
+                             if part.get("type") == "text")
+        return math.ceil(chars / 4), "estimate"
 
     def _resolve_api_key(self, *env_vars: str) -> Optional[str]:
         """Config api_key first, then environment variables"""
@@ -332,8 +345,7 @@ class ClaudeProvider(LLMProvider):
                 })
         return blocks
 
-    def stream_completion(self, messages: List[Dict], **kwargs) -> Generator[str, None, None]:
-        self.last_usage = None
+    def _convert_messages(self, messages):
         system_prompt = None
         claude_messages = []
         for msg in messages:
@@ -344,6 +356,22 @@ class ClaudeProvider(LLMProvider):
                     "role": msg["role"],
                     "content": self._convert_content(msg["content"]),
                 })
+        return system_prompt, claude_messages
+
+    def count_tokens(self, messages: List[Dict]) -> tuple:
+        try:
+            system, converted = self._convert_messages(messages)
+            params = {"model": self.model, "messages": converted}
+            if system:
+                params["system"] = system
+            result = self.client.messages.count_tokens(**params)
+            return result.input_tokens, "provider"
+        except Exception:
+            return super().count_tokens(messages)
+
+    def stream_completion(self, messages: List[Dict], **kwargs) -> Generator[str, None, None]:
+        self.last_usage = None
+        system_prompt, claude_messages = self._convert_messages(messages)
 
         model = kwargs.get("model", self.model)
         params = {
@@ -418,8 +446,7 @@ class GeminiProvider(LLMProvider):
                     data=base64.b64decode(data), mime_type=media_type))
         return parts
 
-    def stream_completion(self, messages: List[Dict], **kwargs) -> Generator[str, None, None]:
-        self.last_usage = None
+    def _convert_messages(self, messages):
         system_prompt = None
         contents = []
         for msg in messages:
@@ -429,6 +456,23 @@ class GeminiProvider(LLMProvider):
                 role = "model" if msg["role"] == "assistant" else "user"
                 contents.append(genai_types.Content(
                     role=role, parts=self._convert_parts(msg["content"])))
+        return system_prompt, contents
+
+    def count_tokens(self, messages: List[Dict]) -> tuple:
+        try:
+            system, contents = self._convert_messages(messages)
+            if system:
+                contents.insert(0, genai_types.Content(
+                    role="user", parts=self._convert_parts(system)))
+            result = self.client.models.count_tokens(
+                model=self.model, contents=contents)
+            return result.total_tokens, "provider"
+        except Exception:
+            return super().count_tokens(messages)
+
+    def stream_completion(self, messages: List[Dict], **kwargs) -> Generator[str, None, None]:
+        self.last_usage = None
+        system_prompt, contents = self._convert_messages(messages)
 
         gen_config = genai_types.GenerateContentConfig(
             max_output_tokens=kwargs.get("max_tokens", self.config.get("max_tokens", 4096)),

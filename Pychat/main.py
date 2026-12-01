@@ -47,7 +47,8 @@ def main():
     """, file=sys.stderr)
     
     # Initialize chat controller with verbose flag
-    chat = ChatController(verbose=args.verbose)
+    chat = ChatController(verbose=args.verbose,
+                          interactive=not args.command and sys.stdin.isatty())
     
     # Test connection
     if args.ass:
@@ -118,6 +119,8 @@ def main():
             if cmd.strip():  # Skip empty lines
                 print(f"\n> {cmd}", file=sys.stderr)
                 result = chat.process_input(cmd.strip())
+                if chat.budget_aborted:
+                    sys.exit(1)
                 if args.verbose is True:
                     print(f"Debug: process_input returned: {result}")
                 if not result:

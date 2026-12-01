@@ -23,13 +23,16 @@ from .providers import ProviderManager
 class ChatController:
     """Main controller that orchestrates all chat functionality"""
     
-    def __init__(self, config_path: Optional[Path] = None, verbose: bool = False):
+    def __init__(self, config_path: Optional[Path] = None, verbose: bool = False,
+                 interactive: Optional[bool] = None):
         # Force UTF-8
         sys.stdout.reconfigure(encoding='utf-8')
         sys.stdin.reconfigure(encoding='utf-8')
         
         # Store verbose flag
         self.verbose = verbose
+        self.interactive = sys.stdin.isatty() if interactive is None else interactive
+        self.budget_aborted = False
         
         # Setup paths
         self.app_dir = Path.home() / ".pyttai"
@@ -65,6 +68,7 @@ class ChatController:
         # Per-session token usage rows; persisted to tokens.csv unless
         # config "token_log" is false
         self.session_usage = []
+        self.last_token_estimate = None
 
         # Context preload (config "context_file"): mtime cache + once-per-path
         # warnings so a missing/edited file is handled without per-turn spam
@@ -414,9 +418,14 @@ class ChatController:
 
     def _handle_tokenuse_command(self, args: str) -> CommandResult:
         """Show per-provider token usage for this session"""
+        estimate = self.last_token_estimate
+        estimate_line = (f"Last pre-send input: {estimate['tokens']} tokens "
+                         f"({estimate['source']}, {estimate['provider']})"
+                         if estimate else None)
         if not self.session_usage:
             return CommandResult.success_text(
-                "No token usage recorded this session.")
+                "No token usage recorded this session." +
+                (f"\n{estimate_line}" if estimate_line else ""))
 
         totals = {}
         for row in self.session_usage:
@@ -432,6 +441,8 @@ class ChatController:
             grand_in += tin
             grand_out += tout
         lines.append(f"  total: {grand_in} in / {grand_out} out")
+        if estimate_line:
+            lines.append(estimate_line)
         if self.config.get("token_log", True):
             lines.append(f"Log: {self.app_dir / 'tokens.csv'}")
         return CommandResult.success_text("\n".join(lines))
@@ -498,6 +509,124 @@ class ChatController:
     IMAGE_COMPRESS_THRESHOLD = 5_000_000
     IMAGE_HARD_LIMIT = 10_000_000
 
+    def _count_input(self, provider, name, messages):
+        tokens, source = provider.count_tokens(messages)
+        self.last_token_estimate = {"tokens": tokens, "source": source, "provider": name}
+        return tokens
+
+    @staticmethod
+    def _truncate_content(content, length):
+        if isinstance(content, str):
+            return content[:length]
+        result = []
+        for part in content:
+            part = part.copy()
+            if part.get("type") == "text":
+                text = part["text"]
+                part["text"] = text[:length]
+                length = max(0, length - len(text))
+            result.append(part)
+        return result
+
+    def _guard_input(self, provider, name, messages):
+        tokens = self._count_input(provider, name, messages)
+        threshold = self.config.get("token_warn_threshold", 8000)
+        if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0:
+            return messages
+        if tokens <= threshold:
+            return messages
+        print(f"Warning: input is {tokens} tokens ({self.last_token_estimate['source']}); "
+              f"threshold is {threshold}.", file=sys.stderr)
+        if not self.interactive:
+            if self.config.get("token_noninteractive_policy", "warn-and-proceed") == "abort":
+                self.budget_aborted = True
+                print("Input aborted by token budget policy.", file=sys.stderr)
+                return None
+            return messages
+
+        while True:
+            try:
+                choice = input("Proceed, truncate latest input, or cancel? [p/t/c] ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                choice = "c"
+            if choice in ("p", "proceed"):
+                return messages
+            if choice in ("c", "cancel"):
+                return None
+            if choice in ("t", "truncate"):
+                break
+
+        content = messages[-1]["content"]
+        length = len(content) if isinstance(content, str) else sum(
+            len(part.get("text", "")) for part in content if part.get("type") == "text")
+        candidate = [dict(message) for message in messages]
+        candidate[-1]["content"] = self._truncate_content(content, 0)
+        if self._count_input(provider, name, candidate) > threshold:
+            print("Cannot truncate enough: system, history, or images already exceed "
+                  "the threshold.", file=sys.stderr)
+            return None
+        low, high = 0, length
+        # Bound remote count_tokens calls, keeping a verified prefix at every step.
+        for _ in range(16):
+            if low >= high:
+                break
+            mid = (low + high + 1) // 2
+            candidate[-1]["content"] = self._truncate_content(content, mid)
+            if self._count_input(provider, name, candidate) <= threshold:
+                low = mid
+            else:
+                high = mid - 1
+        candidate[-1]["content"] = self._truncate_content(content, low)
+        self._count_input(provider, name, candidate)
+        print(f"Truncated latest input to {low} characters.", file=sys.stderr)
+        return candidate
+
+    def _compact_history(self, provider, name, messages):
+        if not self.config.get("autocompact", False):
+            return messages
+        limit = provider.config.get("context_token_limit",
+                                    self.config.get("context_token_limit"))
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 4:
+            print("Warning: autocompact requires a valid context_token_limit.",
+                  file=sys.stderr)
+            return messages
+        reserve = min(max((limit + 3) // 4, 4000), limit // 2)
+        if self._count_input(provider, name, messages) < limit - reserve:
+            return messages
+
+        max_messages = self.config.get("max_conversation_length", 100)
+        start = max(0, len(self.conversation.messages) - max_messages) if max_messages else 0
+        history = self.conversation.get_messages_for_api(max_messages=max_messages)[:-1]
+        if not history:
+            print("Warning: no conversation history available to compact.", file=sys.stderr)
+            return messages
+        system = [message for message in messages if message["role"] == "system"]
+        summary_request = system + history + [{
+            "role": "user",
+            "content": "Summarize the preceding conversation concisely, preserving "
+                       "important facts, decisions, and unresolved tasks.",
+        }]
+        count = self._count_input(provider, name, summary_request)
+        output_limit = min(reserve, limit - count)
+        if output_limit <= 0:
+            print("Warning: conversation is too large to summarize within the context limit.",
+                  file=sys.stderr)
+            return messages
+        try:
+            summary = "".join(provider.stream_completion(
+                summary_request, max_tokens=output_limit)).strip()
+            self._record_usage(name, provider)
+            if not summary:
+                raise ValueError("empty summary")
+        except Exception as e:
+            print(f"Warning: could not compact conversation: {e}", file=sys.stderr)
+            return messages
+        from .models import Message
+        self.conversation.messages[start:-1] = [
+            Message("user", "[Earlier conversation summary]\n" + summary)]
+        print("Conversation history compacted.", file=sys.stderr)
+        return system + self.conversation.get_messages_for_api(max_messages=max_messages)
+
     def _stream_and_record(self) -> bool:
         """Stream a response for the current conversation and record it.
 
@@ -513,6 +642,15 @@ class ChatController:
         messages.extend(self.conversation.get_messages_for_api(
             max_messages=self.config.get("max_conversation_length", 100)
         ))
+
+        name = self.providers.current_provider
+        messages = self._guard_input(provider, name, messages)
+        if messages is None:
+            self.conversation.messages.pop()
+            return False
+        self.conversation.messages[-1].content = messages[-1]["content"]
+        messages = self._compact_history(provider, name, messages)
+        self._count_input(provider, name, messages)
 
         print(f"\n{provider.name.title()}: ", end="", flush=True)
         assistant_response = ""
@@ -659,6 +797,11 @@ class ChatController:
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": content})
+
+        messages = self._guard_input(provider, name, messages)
+        if messages is None:
+            return CommandResult.error("Input cancelled by token budget guard",
+                                       code="TOKEN_BUDGET")
 
         print(f"\n{provider.name.title()}: ", end="", flush=True)
         response = ""
