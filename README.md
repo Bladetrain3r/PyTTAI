@@ -41,6 +41,10 @@ Providers are built on the official SDKs:
 - `openai>=1.66.0` (OpenAI Responses API; LM Studio/Ollama/xAI use compatible Chat Completions)
 - `google-genai>=2.0.0,<3.0.0` (Gemini; avoids the SDK 3.x breaking changes and preserves Python 3.10 support)
 - `pyperclip>=1.8.2` (clipboard; `Pillow` optional for image clipboard/resizing)
+- `Pillow>=13.0.0` (image clipboard/resizing)
+
+On Linux, clipboard image access also requires a system clipboard utility such
+as `xclip` (X11) or `wl-clipboard` (Wayland).
 
 API keys can be set per provider in config, or via the conventional environment
 variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY`.
