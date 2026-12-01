@@ -54,9 +54,9 @@ Implementations sit on the official SDKs:
 | Provider type(s) | Class | SDK | Notes |
 |---|---|---|---|
 | `lmstudio`, `ollama`, `xai`, `openai_compatible` | `OpenAICompatibleProvider` (+subclasses) | `openai` | Chat Completions API; `/v1` auto-appended for old configs |
-| `openai` | `OpenAIProvider` | `openai` | Uses the Responses API and `max_output_tokens`; skips `temperature` for gpt-5/o-series |
-| `claude`, `anthropic` | `ClaudeProvider` | `anthropic` | Live `/v1/models`; skips `temperature` on newest Opus models; converts OpenAI-style image blocks to Anthropic format |
-| `gemini`, `google` | `GeminiProvider` | `google-genai` | system_instruction extraction, role mapping, image Part conversion |
+| `openai` | `OpenAIProvider` | `openai` | Responses API (`gpt-5.5` default); uses `max_output_tokens`, skips `temperature` for reasoning models |
+| `claude`, `anthropic` | `ClaudeProvider` | `anthropic` | Messages API (`claude-opus-5-5` default); adaptive thinking; converts OpenAI-style image blocks |
+| `gemini`, `google` | `GeminiProvider` | `google-genai` | `gemini-4-hydrogen` default; system instruction, role and image conversion |
 
 Conventions:
 - **Keys**: provider config `api_key` first, then env vars

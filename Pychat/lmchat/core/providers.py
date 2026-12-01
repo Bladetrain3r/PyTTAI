@@ -185,12 +185,12 @@ class OpenAIProvider(OpenAICompatibleProvider):
     """OpenAI GPT provider"""
 
     DEFAULT_BASE_URL = "https://api.openai.com/v1"
-    DEFAULT_MODEL = "gpt-5"
+    DEFAULT_MODEL = "gpt-5.5"
     KEY_ENV_VARS = ("OPENAI_API_KEY",)
     REQUIRES_KEY = True
 
     # Reasoning-model families that reject custom temperature values
-    NO_SAMPLING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
+    NO_SAMPLING_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
 
     def __init__(self, config: Dict):
         super().__init__(config)
@@ -284,10 +284,7 @@ class XAIProvider(OpenAICompatibleProvider):
 class ClaudeProvider(LLMProvider):
     """Anthropic Claude provider (official anthropic SDK)"""
 
-    DEFAULT_MODEL = "claude-opus-4-8"
-
-    # Model families with sampling parameters removed (temperature 400s)
-    NO_SAMPLING_PREFIXES = ("claude-opus-4-7", "claude-opus-4-8", "claude-fable")
+    DEFAULT_MODEL = "claude-opus-5-5"
 
     def __init__(self, config: Dict):
         super().__init__(config)
@@ -356,9 +353,6 @@ class ClaudeProvider(LLMProvider):
         }
         if system_prompt:
             params["system"] = system_prompt
-        temperature = kwargs.get("temperature", self.config.get("temperature"))
-        if temperature is not None and not model.startswith(self.NO_SAMPLING_PREFIXES):
-            params["temperature"] = temperature
         reasoning = kwargs.get("reasoning", self.config.get("reasoning"))
         if reasoning and reasoning != "off":
             # Adaptive thinking on supporting models; the level knob is an
@@ -378,7 +372,7 @@ class ClaudeProvider(LLMProvider):
 class GeminiProvider(LLMProvider):
     """Google Gemini provider (google-genai SDK)"""
 
-    DEFAULT_MODEL = "gemini-2.5-flash"
+    DEFAULT_MODEL = "gemini-4-hydrogen"
 
     def __init__(self, config: Dict):
         super().__init__(config)
@@ -462,10 +456,13 @@ class GeminiProvider(LLMProvider):
                 yield chunk.text
         if usage:
             prompt_tokens = usage.prompt_token_count or 0
-            total_tokens = usage.total_token_count or 0
+            output_tokens = getattr(usage, "candidates_token_count", None)
+            if output_tokens is None:
+                total_tokens = getattr(usage, "total_token_count", 0) or 0
+                output_tokens = max(total_tokens - prompt_tokens, 0)
             self.last_usage = {
                 "input": prompt_tokens,
-                "output": max(total_tokens - prompt_tokens, 0),
+                "output": output_tokens,
             }
 
 
