@@ -135,10 +135,12 @@ When the input reaches the context window less a reserve of the larger of 25%
 or 4000 tokens (capped at half the window for small contexts), older visible
 conversation turns are summarized before the new turn. The summary replaces
 those turns in the conversation and its provider usage is logged normally.
-If the summary cannot fit, fails, or does not reduce the context, history is
-left unchanged and a warning is emitted. Stateless `:ai` pipelines are not
-compacted. The configured window and estimates are not a guarantee that a
-provider will accept a request.
+If the summary cannot fit, fails, or does not reduce the context enough to
+leave room for the configured response limit, history is left unchanged and a
+warning is emitted. A failed subsequent request with no output also restores
+the original history. Stateless `:ai` pipelines are not compacted. The
+configured window and estimates are not a guarantee that a provider will
+accept a request.
 
 Install dependencies (a venv is recommended):
 ```bash

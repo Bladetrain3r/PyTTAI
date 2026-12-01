@@ -2,10 +2,13 @@ import unittest
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import main
 from lmchat.core.chat import ChatController
+from lmchat.core.controllers import CommandController
 from lmchat.core.models import CommandResult, Conversation
+from lmchat.core.parser import parse_statement
 from lmchat.core.providers import LLMProvider
 
 
@@ -13,7 +16,7 @@ class FakeProvider:
     name = "fake"
 
     def __init__(self):
-        self.config = {"model": "fake"}
+        self.config = {"model": "fake", "max_tokens": 10}
         self.calls = []
         self.last_usage = None
         self.responses = ["answer"]
@@ -111,6 +114,21 @@ class TokenBudgetTests(unittest.TestCase):
         self.assertEqual(self.provider.calls[0][0][-1]["content"], "x" * 20)
         self.assertEqual(self.chat.conversation.messages, [])
 
+    def test_pipeline_stops_after_abort(self):
+        self.chat.config["token_noninteractive_policy"] = "abort"
+        self.chat.commands = CommandController()
+        self.chat.commands.register_command(
+            "source", lambda args: CommandResult.success_text("x" * 24))
+        self.chat._execute_pipeline(parse_statement("/source :ai :ai"))
+        self.assertTrue(self.chat.budget_aborted)
+        self.assertEqual(self.provider.calls, [])
+
+    def test_large_input_truncation_uses_available_budget(self):
+        self.chat.interactive = True
+        with patch("builtins.input", return_value="t"):
+            self.assertTrue(self.chat.send_message("x" * 2_000_000))
+        self.assertEqual(self.provider.calls[0][0][-1]["content"], "x" * 20)
+
     def test_compaction_disabled_by_default(self):
         self.chat.config.update(token_warn_threshold=1000, context_token_limit=100)
         self.chat.conversation.add_message("user", "x" * 200)
@@ -182,6 +200,58 @@ class TokenBudgetTests(unittest.TestCase):
             self.chat.conversation.save(path)
             restored = Conversation.load(path)
         self.assertEqual(restored.get_messages_for_api(), visible)
+
+    def test_compaction_is_not_kept_if_new_turn_fails(self):
+        self.chat.config.update(token_warn_threshold=1000, autocompact=True,
+                                context_token_limit=100)
+        self.chat.conversation.add_message("user", "x" * 180)
+        self.chat.conversation.add_message("assistant", "y" * 20)
+        self.provider.responses = ["summary", RuntimeError("context error")]
+        self.assertFalse(self.chat.send_message("hello"))
+        self.assertEqual([msg.content for msg in self.chat.conversation.messages],
+                         ["x" * 180, "y" * 20])
+        self.assertEqual(len(self.chat.session_usage), 1)
+
+    def test_summary_that_still_exceeds_context_is_discarded(self):
+        self.chat.config.update(token_warn_threshold=1000, autocompact=True,
+                                context_token_limit=100)
+        self.chat.conversation.add_message("user", "x" * 180)
+        self.chat.conversation.add_message("assistant", "y" * 20)
+        self.provider.responses = ["z" * 160, "answer"]
+        self.assertTrue(self.chat.send_message("n" * 300))
+        self.assertEqual(self.chat.conversation.messages[0].content, "x" * 180)
+        self.assertEqual(self.provider.calls[1][0][0]["content"], "x" * 180)
+
+    def test_summary_must_leave_room_for_response(self):
+        self.chat.config.update(token_warn_threshold=1000, autocompact=True,
+                                context_token_limit=100)
+        self.chat.conversation.add_message("user", "x" * 180)
+        self.chat.conversation.add_message("assistant", "y" * 20)
+        self.provider.responses = ["z" * 120, "answer"]
+        self.assertTrue(self.chat.send_message("n" * 220))
+        self.assertEqual(self.chat.conversation.messages[0].content, "x" * 180)
+
+
+class CommandLineBudgetTests(unittest.TestCase):
+    def test_redirected_input_exits_after_abort(self):
+        chat = Mock()
+        chat.budget_aborted = False
+        chat.providers.get_current.return_value = None
+
+        def abort(_):
+            chat.budget_aborted = True
+            return True
+
+        chat.process_input.side_effect = abort
+        with patch.object(main, "ChatController", return_value=chat), \
+             patch.object(main.os, "system"), \
+             patch("sys.argv", ["main.py", "-a"]), \
+             patch("sys.stdin.isatty", return_value=False), \
+             patch("builtins.input", side_effect=["oversized", "later"]):
+            with self.assertRaises(SystemExit) as result:
+                main.main()
+        self.assertEqual(result.exception.code, 1)
+        chat.process_input.assert_called_once_with("oversized")
 
 
 if __name__ == "__main__":

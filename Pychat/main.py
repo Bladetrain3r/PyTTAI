@@ -141,7 +141,10 @@ def main():
             user_input = input(prompt)
             
             # Process input
-            if not chat.process_input(user_input):
+            result = chat.process_input(user_input)
+            if chat.budget_aborted:
+                sys.exit(1)
+            if not result:
                 print("\nGoodbye! 👋", file=sys.stderr)
                 break
                 

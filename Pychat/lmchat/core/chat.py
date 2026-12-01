@@ -566,10 +566,7 @@ class ChatController:
                   "the threshold.", file=sys.stderr)
             return None
         low, high = 0, length
-        # Bound remote count_tokens calls, keeping a verified prefix at every step.
-        for _ in range(16):
-            if low >= high:
-                break
+        while low < high:
             mid = (low + high + 1) // 2
             candidate[-1]["content"] = self._truncate_content(content, mid)
             if self._count_input(provider, name, candidate) <= threshold:
@@ -631,8 +628,14 @@ class ChatController:
             {"role": "user", "content": "[Earlier conversation summary]\n" + summary},
             messages[-1],
         ]
-        if self._count_input(provider, name, compacted) >= original_count:
-            print("Warning: summary did not reduce context; keeping history.", file=sys.stderr)
+        compacted_count = self._count_input(provider, name, compacted)
+        output_tokens = provider.config.get("max_tokens", 4096)
+        if not isinstance(output_tokens, int) or isinstance(output_tokens, bool):
+            output_tokens = 4096
+        if (compacted_count >= original_count or
+                compacted_count + max(output_tokens, 1) > limit):
+            print("Warning: summary did not reduce context enough; keeping history.",
+                  file=sys.stderr)
             self._count_input(provider, name, messages)
             return messages
         self.conversation.messages[start:-1] = [
@@ -663,6 +666,7 @@ class ChatController:
             self.conversation.messages.pop()
             return False
         self.conversation.messages[-1].content = messages[-1]["content"]
+        previous_messages = self.conversation.messages[:]
         messages = self._compact_history(provider, name, messages)
 
         print(f"\n{provider.name.title()}: ", end="", flush=True)
@@ -681,6 +685,9 @@ class ChatController:
 
             print(f"Warning: empty response from {provider.name}. "
                   "The model may have failed to load or hit its context limit.")
+            if self.conversation.messages != previous_messages:
+                print("(conversation compaction reverted)", file=sys.stderr)
+            self.conversation.messages = previous_messages
             self.conversation.messages.pop()
             return False
 
@@ -691,6 +698,9 @@ class ChatController:
                 self.conversation.add_message("assistant", assistant_response)
             else:
                 # Drop the failed user turn so the error doesn't repeat forever
+                if self.conversation.messages != previous_messages:
+                    print("(conversation compaction reverted)", file=sys.stderr)
+                self.conversation.messages = previous_messages
                 self.conversation.messages.pop()
                 print("(message removed from history - rephrase or fix and retry)")
             return False
@@ -858,7 +868,7 @@ class ChatController:
         # Run the data-operator chain. Stop early on error or on a
         # nothing-to-action result - don't pipe emptiness into a model.
         for segment in statement.chain:
-            if result.is_nothing:
+            if not result.success or result.is_nothing:
                 break
             result = self._run_ai_segment(result, segment.provider, segment.prompt)
 
