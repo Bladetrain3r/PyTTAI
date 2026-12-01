@@ -37,10 +37,10 @@ off a single prompt.
 
 ### Python Modules
 Providers are built on the official SDKs:
-- `anthropic>=0.40.0` (Claude)
-- `openai>=1.60.0` (ChatGPT, plus LM Studio/Ollama/xAI via OpenAI-compatible endpoints)
-- `google-genai>=1.0.0` (Gemini)
-- `pyperclip>=1.8.2` (clipboard)
+- `anthropic>=0.78.0` (Claude)
+- `openai>=1.66.0` (OpenAI Responses API; LM Studio/Ollama/xAI use compatible Chat Completions)
+- `google-genai>=2.0.0,<3.0.0` (Gemini; avoids the SDK 3.x breaking changes and preserves Python 3.10 support)
+- `pyperclip>=1.8.2` (clipboard; `Pillow` optional for image clipboard/resizing)
 - `Pillow>=13.0.0` (image clipboard/resizing)
 
 On Linux, clipboard image access also requires a system clipboard utility such
@@ -65,13 +65,13 @@ LM Studio. Below is an example with multiple local and cloud providers.
     "claude": {
       "type": "claude",
       "api_key": "keyhere-or-set-ANTHROPIC_API_KEY",
-      "model": "claude-opus-4-8",
+      "model": "claude-opus-5-5",
       "max_tokens": 4096
     },
     "gpt": {
       "type": "openai",
       "api_key": "keyhere-or-set-OPENAI_API_KEY",
-      "model": "gpt-5",
+      "model": "gpt-5.5",
       "max_tokens": 4096
     },
     "grok": {
@@ -82,7 +82,7 @@ LM Studio. Below is an example with multiple local and cloud providers.
     "gemini": {
       "type": "gemini",
       "api_key": "keyhere-or-set-GEMINI_API_KEY",
-      "model": "gemini-2.5-flash"
+      "model": "gemini-4-hydrogen"
     },
     "local": {
       "type": "lmstudio",
