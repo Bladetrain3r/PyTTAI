@@ -102,22 +102,28 @@ class CommandResult:
 
 class Message:
     """Single message in conversation"""
-    def __init__(self, role: str, content: str, timestamp: Optional[datetime] = None):
+    def __init__(self, role: str, content: str, timestamp: Optional[datetime] = None,
+                 is_summary: bool = False):
         self.role = role
         self.content = content
         self.timestamp = timestamp or datetime.now()
+        self.is_summary = is_summary
     
     def to_dict(self) -> Dict:
-        return {
+        result = {
             "role": self.role,
             "content": self.content,
             "timestamp": self.timestamp.isoformat()
         }
+        if self.is_summary:
+            result["is_summary"] = True
+        return result
     
     @classmethod
     def from_dict(cls, data: Dict) -> 'Message':
         timestamp = datetime.fromisoformat(data["timestamp"]) if "timestamp" in data else None
-        return cls(data["role"], data["content"], timestamp)
+        return cls(data["role"], data["content"], timestamp,
+                   is_summary=data.get("is_summary", False))
 
 class Conversation:
     """Manages conversation state and history"""
@@ -146,6 +152,10 @@ class Conversation:
         blobs aren't re-sent (and re-billed) on every subsequent turn.
         """
         messages = self.messages
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i].is_summary:
+                messages = messages[i:]
+                break
         if max_messages:
             messages = messages[-max_messages:]
 

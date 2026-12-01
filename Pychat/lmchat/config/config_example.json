@@ -5,6 +5,9 @@
     "temperature": 0.7,
     "system_prompt": "You are a helpful assistant.",
     "context_file": [],
+    "token_warn_threshold": 8000,
+    "token_noninteractive_policy": "warn-and-proceed",
+    "autocompact": false,
     "providers": {
         "claude": {
             "type": "claude",
