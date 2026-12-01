@@ -364,7 +364,12 @@ class ClaudeProvider(LLMProvider):
             params = {"model": self.model, "messages": converted}
             if system:
                 params["system"] = system
+            reasoning = self.config.get("reasoning")
+            if reasoning and reasoning != "off":
+                params["thinking"] = {"type": "adaptive"}
             result = self.client.messages.count_tokens(**params)
+            if not isinstance(result.input_tokens, int) or result.input_tokens < 0:
+                raise ValueError("Invalid token count")
             return result.input_tokens, "provider"
         except Exception:
             return super().count_tokens(messages)
@@ -466,6 +471,8 @@ class GeminiProvider(LLMProvider):
                     role="user", parts=self._convert_parts(system)))
             result = self.client.models.count_tokens(
                 model=self.model, contents=contents)
+            if not isinstance(result.total_tokens, int) or result.total_tokens < 0:
+                raise ValueError("Invalid token count")
             return result.total_tokens, "provider"
         except Exception:
             return super().count_tokens(messages)

@@ -109,6 +109,37 @@ edited, and applied on every turn including `:ai` pipelines), `workspace_root`
 (absolute path; when set, file commands cannot read/write outside it - off by
 default standalone, auto-set to `/workspace` in a container).
 
+### Token budgeting
+
+Before each chat or `:ai` request, PyTTAI counts the whole input, including
+system/context files and any history sent. Anthropic and Gemini use their
+token-count endpoints when available; other providers, or a failed count,
+use a rough four-characters-per-token text estimate. Gemini counts the system
+instruction as content because its count endpoint does not accept a system
+instruction. The heuristic excludes images, so it can underestimate multimodal
+requests. `/tokenuse` shows the latest pre-send count and whether it came from
+the provider or the heuristic, separately from actual reported usage.
+
+`token_warn_threshold` defaults to 8000 input tokens; set it to 0 to disable
+the warning. Above the threshold, an interactive terminal offers proceed,
+truncate the latest input's text, or cancel. Truncation leaves history, system
+context, and images intact, and cancels if those alone exceed the threshold.
+In command mode or without a terminal, `token_noninteractive_policy` defaults
+to `"warn-and-proceed"`; set it to `"abort"` to stop the script with exit
+status 1 instead. Warnings go to stderr.
+
+To enable conversation summarization, set `"autocompact": true` and
+`"context_token_limit"` to the model's total context window in tokens, either
+at the top level or in the provider configuration. It is disabled by default.
+When the input reaches the context window less a reserve of the larger of 25%
+or 4000 tokens (capped at half the window for small contexts), older visible
+conversation turns are summarized before the new turn. The summary replaces
+those turns in the conversation and its provider usage is logged normally.
+If the summary cannot fit, fails, or does not reduce the context, history is
+left unchanged and a warning is emitted. Stateless `:ai` pipelines are not
+compacted. The configured window and estimates are not a guarantee that a
+provider will accept a request.
+
 Install dependencies (a venv is recommended):
 ```bash
 cd Pychat

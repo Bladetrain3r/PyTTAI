@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from .models import Conversation, Config, CommandResult, OutputFormat
+from .models import Conversation, Config, CommandResult, Message, OutputFormat
 from .parser import parse_statement, ParseError
 from .controllers import (
     ClipboardController, 
@@ -577,7 +577,9 @@ class ChatController:
             else:
                 high = mid - 1
         candidate[-1]["content"] = self._truncate_content(content, low)
-        self._count_input(provider, name, candidate)
+        if self._count_input(provider, name, candidate) > threshold:
+            print("Token count changed during truncation; input cancelled.", file=sys.stderr)
+            return None
         print(f"Truncated latest input to {low} characters.", file=sys.stderr)
         return candidate
 
@@ -591,7 +593,8 @@ class ChatController:
                   file=sys.stderr)
             return messages
         reserve = min(max((limit + 3) // 4, 4000), limit // 2)
-        if self._count_input(provider, name, messages) < limit - reserve:
+        original_count = self.last_token_estimate["tokens"]
+        if original_count < limit - reserve:
             return messages
 
         max_messages = self.config.get("max_conversation_length", 100)
@@ -611,6 +614,7 @@ class ChatController:
         if output_limit <= 0:
             print("Warning: conversation is too large to summarize within the context limit.",
                   file=sys.stderr)
+            self._count_input(provider, name, messages)
             return messages
         try:
             summary = "".join(provider.stream_completion(
@@ -620,12 +624,20 @@ class ChatController:
                 raise ValueError("empty summary")
         except Exception as e:
             print(f"Warning: could not compact conversation: {e}", file=sys.stderr)
+            self._count_input(provider, name, messages)
             return messages
-        from .models import Message
+        compacted = system + [
+            {"role": "user", "content": "[Earlier conversation summary]\n" + summary},
+            messages[-1],
+        ]
+        if self._count_input(provider, name, compacted) >= original_count:
+            print("Warning: summary did not reduce context; keeping history.", file=sys.stderr)
+            self._count_input(provider, name, messages)
+            return messages
         self.conversation.messages[start:-1] = [
             Message("user", "[Earlier conversation summary]\n" + summary)]
         print("Conversation history compacted.", file=sys.stderr)
-        return system + self.conversation.get_messages_for_api(max_messages=max_messages)
+        return compacted
 
     def _stream_and_record(self) -> bool:
         """Stream a response for the current conversation and record it.
@@ -650,7 +662,6 @@ class ChatController:
             return False
         self.conversation.messages[-1].content = messages[-1]["content"]
         messages = self._compact_history(provider, name, messages)
-        self._count_input(provider, name, messages)
 
         print(f"\n{provider.name.title()}: ", end="", flush=True)
         assistant_response = ""

@@ -146,6 +146,26 @@ class AnthropicProviderTests(unittest.TestCase):
         self.assertEqual(request["thinking"], {"type": "adaptive"})
         self.assertEqual(self.provider.last_usage, {"input": 3, "output": 2})
 
+    def test_count_tokens_uses_converted_messages_and_system(self):
+        self.client.messages.count_tokens.return_value = SimpleNamespace(input_tokens=42)
+        messages = [
+            {"role": "system", "content": "System"},
+            {"role": "user", "content": [
+                {"type": "text", "text": "Hi"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}},
+            ]},
+        ]
+        self.assertEqual(self.provider.count_tokens(messages), (42, "provider"))
+        request = self.client.messages.count_tokens.call_args.kwargs
+        self.assertEqual(request["system"], "System")
+        self.assertEqual(request["messages"][0]["content"][1]["source"]["data"], "abc")
+
+    def test_count_failure_falls_back_to_heuristic(self):
+        self.client.messages.count_tokens.side_effect = RuntimeError("unavailable")
+        self.assertEqual(self.provider.count_tokens([
+            {"role": "user", "content": "abcde"}
+        ]), (2, "estimate"))
+
 
 class GeminiProviderTests(unittest.TestCase):
     def setUp(self):
@@ -194,6 +214,26 @@ class GeminiProviderTests(unittest.TestCase):
             ["Gemini"],
         )
         self.assertEqual(self.provider.last_usage, {"input": 3, "output": 4})
+
+    def test_count_tokens_includes_system_as_content(self):
+        self.client.models.count_tokens.return_value = SimpleNamespace(total_tokens=23)
+        messages = [
+            {"role": "system", "content": "System"},
+            {"role": "assistant", "content": "Earlier"},
+            {"role": "user", "content": "Hi"},
+        ]
+        self.assertEqual(self.provider.count_tokens(messages), (23, "provider"))
+        request = self.client.models.count_tokens.call_args.kwargs
+        self.assertEqual(request["model"], self.provider.model)
+        self.assertEqual(request["contents"][0]["parts"], [{"text": "System"}])
+        self.assertEqual(request["contents"][1]["role"], "model")
+        self.assertNotIn("config", request)
+
+    def test_count_failure_falls_back_to_heuristic(self):
+        self.client.models.count_tokens.side_effect = RuntimeError("unavailable")
+        self.assertEqual(self.provider.count_tokens([
+            {"role": "user", "content": "abcde"}
+        ]), (2, "estimate"))
 
 
 if __name__ == "__main__":
