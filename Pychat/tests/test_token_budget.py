@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -161,6 +163,25 @@ class TokenBudgetTests(unittest.TestCase):
         self.assertEqual(self.chat.conversation.messages[0].content, "x" * 200)
         self.assertEqual(self.provider.calls[1][0][0]["content"], "x" * 200)
         self.assertEqual(len(self.chat.session_usage), 2)
+
+    def test_compaction_boundary_survives_history_limit_and_save(self):
+        self.chat.config.update(token_warn_threshold=1000, autocompact=True,
+                                context_token_limit=100, max_conversation_length=3)
+        self.chat.conversation.add_message("user", "hidden earlier turn")
+        self.chat.conversation.add_message("assistant", "hidden response")
+        self.chat.conversation.add_message("user", "x" * 180)
+        self.chat.conversation.add_message("assistant", "y" * 20)
+        self.provider.responses = ["summary", "answer"]
+        self.assertTrue(self.chat.send_message("hello"))
+        self.assertEqual(self.chat.conversation.messages[0].content, "hidden earlier turn")
+        visible = self.chat.conversation.get_messages_for_api(max_messages=3)
+        self.assertEqual([msg["content"] for msg in visible],
+                         ["[Earlier conversation summary]\nsummary", "hello", "answer"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.chat.conversation.save(path)
+            restored = Conversation.load(path)
+        self.assertEqual(restored.get_messages_for_api(), visible)
 
 
 if __name__ == "__main__":

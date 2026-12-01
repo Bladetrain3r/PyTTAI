@@ -598,8 +598,9 @@ class ChatController:
             return messages
 
         max_messages = self.config.get("max_conversation_length", 100)
-        start = max(0, len(self.conversation.messages) - max_messages) if max_messages else 0
-        history = self.conversation.get_messages_for_api(max_messages=max_messages)[:-1]
+        visible = self.conversation.get_messages_for_api(max_messages=max_messages)
+        start = len(self.conversation.messages) - len(visible)
+        history = visible[:-1]
         if not history:
             print("Warning: no conversation history available to compact.", file=sys.stderr)
             return messages
@@ -635,7 +636,8 @@ class ChatController:
             self._count_input(provider, name, messages)
             return messages
         self.conversation.messages[start:-1] = [
-            Message("user", "[Earlier conversation summary]\n" + summary)]
+            Message("user", "[Earlier conversation summary]\n" + summary,
+                    is_summary=True)]
         print("Conversation history compacted.", file=sys.stderr)
         return compacted
 
