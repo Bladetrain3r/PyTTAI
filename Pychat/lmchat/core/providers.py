@@ -247,8 +247,18 @@ class OpenAIProvider(OpenAICompatibleProvider):
             params["reasoning"] = {"effort": reasoning}
 
         for event in self.client.responses.create(**params):
-            if getattr(event, "type", None) == "response.output_text.delta":
+            event_type = getattr(event, "type", None)
+            if event_type in ("response.output_text.delta", "response.refusal.delta"):
                 yield event.delta
+            elif event_type in ("response.failed", "error"):
+                response_error = getattr(
+                    getattr(event, "response", None), "error", None)
+                message = (
+                    getattr(response_error, "message", None)
+                    or getattr(event, "message", None)
+                    or "OpenAI response failed"
+                )
+                raise RuntimeError(message)
             response = getattr(event, "response", None)
             usage = getattr(response, "usage", None)
             if usage:

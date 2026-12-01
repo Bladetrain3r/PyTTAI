@@ -24,6 +24,7 @@ class OpenAIResponsesProviderTests(unittest.TestCase):
     def test_streams_responses_api_text_and_usage(self):
         self.client.responses.create.return_value = iter([
             SimpleNamespace(type="response.output_text.delta", delta="Hello"),
+            SimpleNamespace(type="response.refusal.delta", delta="No."),
             SimpleNamespace(
                 type="response.completed",
                 response=SimpleNamespace(
@@ -39,7 +40,7 @@ class OpenAIResponsesProviderTests(unittest.TestCase):
             max_tokens=123,
         ))
 
-        self.assertEqual(chunks, ["Hello"])
+        self.assertEqual(chunks, ["Hello", "No."])
         self.assertEqual(self.provider.last_usage, {"input": 4, "output": 2})
         request = self.client.responses.create.call_args.kwargs
         self.assertEqual(request["input"], [{"role": "user", "content": "Hi"}])
@@ -87,6 +88,21 @@ class OpenAIResponsesProviderTests(unittest.TestCase):
         )
         self.client.chat.completions.create.assert_called_once()
         self.client.responses.create.assert_not_called()
+
+    def test_failed_response_event_raises(self):
+        self.client.responses.create.return_value = iter([
+            SimpleNamespace(
+                type="response.failed",
+                response=SimpleNamespace(
+                    error=SimpleNamespace(message="Request failed")
+                ),
+            ),
+        ])
+
+        with self.assertRaisesRegex(RuntimeError, "Request failed"):
+            list(self.provider.stream_completion(
+                [{"role": "user", "content": "Hi"}]
+            ))
 
 
 if __name__ == "__main__":
