@@ -98,6 +98,25 @@ class QuietOutputTests(unittest.TestCase):
             self.assertNotIn("routine notice", stderr.getvalue())
             clear_application_logger()
 
+    def test_quiet_image_error_keeps_actionable_suggestion(self):
+        chat = ChatController.__new__(ChatController)
+        chat.quiet = True
+        provider = SimpleNamespace(supports_vision=lambda: True)
+        chat.providers = SimpleNamespace(get_current=lambda: provider)
+        chat.file = SimpleNamespace(compress_image=Mock(return_value=CommandResult.error(
+            "resize failed", suggestion="Install Pillow.")))
+
+        class OversizedImage:
+            def __len__(self):
+                return ChatController.IMAGE_HARD_LIMIT + 1
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertFalse(chat.send_image("describe", OversizedImage(), "png"))
+
+        self.assertIn("Image too large to send", stderr.getvalue())
+        self.assertIn("Install Pillow.", stderr.getvalue())
+
     def test_cli_quiet_flag_suppresses_routine_noninteractive_output(self):
         chat = Mock()
         chat.budget_aborted = False

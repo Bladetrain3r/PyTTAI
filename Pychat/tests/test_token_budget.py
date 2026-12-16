@@ -1,7 +1,7 @@
 import unittest
 import io
 import tempfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -68,11 +68,35 @@ class TokenBudgetTests(unittest.TestCase):
     def test_stream_heading_uses_configured_provider_name(self):
         self.chat.providers.current_provider = "grok-code"
         self.chat.providers.providers = {"grok-code": self.provider}
-        output = io.StringIO()
-        with redirect_stdout(output):
+        output, status = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(status):
             self.assertTrue(self.chat.send_message("hello"))
-        self.assertIn("grok-code: answer", output.getvalue())
-        self.assertNotIn("Fake:", output.getvalue())
+        self.assertIn("grok-code:", status.getvalue())
+        self.assertIn("answer", output.getvalue())
+        self.assertNotIn("grok-code:", output.getvalue())
+
+    def test_pipeline_streams_response_without_provider_label_on_stdout(self):
+        self.chat.providers.current_provider = "grok-code"
+        self.chat.providers.providers = {"grok-code": self.provider}
+        output, status = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(status):
+            result = self.chat._run_ai_segment(
+                CommandResult.success_text("question"), None, "")
+
+        self.assertTrue(result.success)
+        self.assertIn("grok-code:", status.getvalue())
+        self.assertIn("answer", output.getvalue())
+        self.assertNotIn("grok-code:", output.getvalue())
+
+    def test_quiet_empty_response_remains_visible_as_an_error(self):
+        self.chat.quiet = True
+        self.provider.responses = [""]
+        output, status = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(status):
+            self.assertFalse(self.chat.send_message("hello"))
+
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("Warning: empty response from fake.", status.getvalue())
 
     def test_noninteractive_abort_removes_turn_and_stops_pipeline(self):
         self.chat.config["token_noninteractive_policy"] = "abort"

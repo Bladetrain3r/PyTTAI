@@ -737,25 +737,25 @@ class ChatController:
         previous_messages = self.conversation.messages[:]
         messages = self._compact_history(provider, name, messages)
 
-        print(f"\n{name}: ", end="", flush=True)
+        self.status(f"\n{name}: ", end="", flush=True)
         assistant_response = ""
 
         try:
             for chunk in provider.stream_completion(messages):
                 print(chunk, end="", flush=True)
                 assistant_response += chunk
-            print()  # New line
+            if assistant_response:
+                print()  # New line
             self._record_usage(self.providers.current_provider, provider)
 
             if assistant_response:
                 self.conversation.add_message("assistant", assistant_response)
                 return True
 
-            warning = (f"Warning: empty response from {name}. "
-                       "The model may have failed to load or hit its context limit.")
-            self.status(warning)
-            log_event(self.logger, logging.WARNING, "empty_provider_response",
-                      provider=name)
+            self.error(
+                f"Warning: empty response from {name}. "
+                "The model may have failed to load or hit its context limit.",
+                code="EMPTY_RESPONSE")
             if self.conversation.messages != previous_messages:
                 self.status("(conversation compaction reverted)")
             self.conversation.messages = previous_messages
@@ -763,6 +763,8 @@ class ChatController:
             return False
 
         except Exception as e:
+            if assistant_response:
+                print()
             self.error(f"\n[{name} error] {e}", code="PROVIDER_ERROR")
             if assistant_response:
                 # Keep the partial exchange; the turn did produce content
@@ -814,9 +816,7 @@ class ChatController:
                 self.error(
                     f"Image too large to send ({len(image_data) // 1024} KB as base64, "
                     f"limit ~{self.IMAGE_HARD_LIMIT // 1024} KB): {result.error}",
-                    code="IMAGE_TOO_LARGE")
-                if result.suggestion:
-                    self.status(result.suggestion)
+                    code="IMAGE_TOO_LARGE", suggestion=result.suggestion)
                 return False
 
         message_content = [
@@ -901,16 +901,18 @@ class ChatController:
             return CommandResult.error("Input cancelled by token budget guard",
                                        code="TOKEN_BUDGET")
 
-        print(f"\n{name}: ", end="", flush=True)
+        self.status(f"\n{name}: ", end="", flush=True)
         response = ""
         try:
             for chunk in provider.stream_completion(messages):
                 print(chunk, end="", flush=True)
                 response += chunk
-            print()
+            if response:
+                print()
             self._record_usage(name, provider)
         except Exception as e:
-            print()
+            if response:
+                print()
             return CommandResult.error(
                 f"[{name}] {e}", code="PROVIDER_ERROR",
                 suggestion="Provider failed mid-pipeline; statement aborted")
