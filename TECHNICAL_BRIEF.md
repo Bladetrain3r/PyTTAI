@@ -82,6 +82,11 @@ prints success content to stdout; errors, suggestions, and progress
 chatter go to stderr. This keeps `python3 main.py -c script.ptt > out`
 clean. Startup banners are already stderr.
 
+**Diagnostics.** `lmchat.core.logger` writes structured stdlib logging
+records with UTC timestamps to `~/.pyttai/pyttai.log` by default; `logging`
+config selects the level and file or syslog destination. `-q` suppresses
+routine stderr status messages only in non-interactive mode.
+
 **Streaming + history hygiene** (`ChatController._stream_and_record`):
 - Streams chunks to stdout, records the assistant turn on success.
 - Empty response -> explicit warning, user turn popped.

@@ -46,6 +46,7 @@ class PasteHandlerTests(unittest.TestCase):
             clipboard=clipboard,
             send_image=Mock(),
             send_message=Mock(),
+            status=Mock(),
         )
 
         result = create_paste_handler(controller)("Describe this image")
@@ -67,6 +68,7 @@ class PasteHandlerTests(unittest.TestCase):
             clipboard=clipboard,
             send_image=Mock(),
             send_message=Mock(),
+            status=Mock(),
         )
 
         result = create_paste_handler(controller)("")

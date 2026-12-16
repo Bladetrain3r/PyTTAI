@@ -240,5 +240,9 @@ class Config:
             "system_prompt": "You are a helpful assistant.",
             "stream": True,
             "timeout": 60.0,
-            "max_conversation_length": 100
+            "max_conversation_length": 100,
+            "logging": {
+                "level": "INFO",
+                "destination": "file"
+            }
         }

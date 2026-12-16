@@ -8,6 +8,10 @@
     "token_warn_threshold": 8000,
     "token_noninteractive_policy": "warn-and-proceed",
     "autocompact": false,
+    "logging": {
+        "level": "INFO",
+        "destination": "file"
+    },
     "providers": {
         "claude": {
             "type": "claude",

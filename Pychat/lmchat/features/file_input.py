@@ -4,9 +4,10 @@ File input feature - adds file reading commands
 """
 
 import ast
-import sys
+import logging
 from pathlib import Path
 from lmchat.core.models import CommandResult, OutputFormat
+from lmchat.core.logger import log_event
 from lmchat.core.parser import tokenize
 
 
@@ -32,7 +33,8 @@ def _handle_multi(chat_controller, paths, prompt: str):
         res = chat_controller.file.read_file(fp, root=chat_controller.workspace_root)
         if not res.success:
             if skip_missing:
-                print(f"Skipping {fp}: {res.error}", file=sys.stderr)
+                chat_controller.log_result(res)
+                chat_controller.status(f"Skipping {fp}: {res.error}")
                 continue
             return res
         if res.format == OutputFormat.DATA:
@@ -50,7 +52,9 @@ def _handle_multi(chat_controller, paths, prompt: str):
         # Bare (cat) or pipeline source - the :ai chain consumes this upstream
         return CommandResult.success_text(combined)
 
-    print(f"Sending {len(blocks)} files...", file=sys.stderr)
+    chat_controller.status(f"Sending {len(blocks)} files...")
+    log_event(chat_controller.logger, logging.DEBUG, "sending_files",
+              count=len(blocks))
     chat_controller.send_message(f"{prompt}\n\n{combined}")
     return None
 
@@ -108,7 +112,7 @@ def create_file_handler(chat_controller):
             if prompt:
                 # Chat-coupled: send to the vision model in-conversation
                 image_data = file_result.content
-                print(f"Sending image {file_path.name}...", file=sys.stderr)
+                chat_controller.status(f"Sending image {file_path.name}...")
                 chat_controller.send_image(
                     prompt,
                     image_data['data'],
@@ -133,7 +137,7 @@ def create_file_handler(chat_controller):
             language = language_result.content.get('language') or ""
         message = f"{prompt}\n\n```{language}\n{content}\n```"
 
-        print(f"Sending {file_path.name}...", file=sys.stderr)
+        chat_controller.status(f"Sending {file_path.name}...")
         chat_controller.send_message(message)
         return None
 
