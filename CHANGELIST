@@ -71,11 +71,11 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
 [x] README refresh - now reflects current state (commands, operators, providers)
 
 ## v0.2.7 - Noninteractive Output handling
-[ ] Launch parameter to suppres non-exceptional stderr output in non-interactive mode
+[x] Launch parameter to suppress non-exceptional stderr output in non-interactive mode (-q)
 [ ] (UI) Currently outputs providertype:body, rather want it to reflect specific config name of provider (e.g. "grok-code" or whatever)
 
 ## v0.2.8 - Logging
-[ ] Proper logger module in core (replaces ad-hoc print-to-stderr).
+[x] Proper logger module in core (alongside user-facing stderr output).
     - Built on stdlib logging. Clean ISO-8601 (UTC) timestamp + a few
       flat fields, rsyslog-parsable; nothing fancy.
     - Log a CommandResult as fields, e.g.:
@@ -93,7 +93,8 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
       still small - adding it after the operator machinery grows is harder.
 
 ## v0.2.9 - Tests
-[ ] Formalize the ad-hoc validation scripts into a tests/ suite (pytest).
+[>] A unittest suite covers clipboard, logging, provider responses, and token
+    budgeting. Further test coverage remains:
     - Fake OpenAI-compatible SSE server fixture (the pattern already used
       in dev) so the full streaming path is covered without real keys.
     - Cover: parser (tokenize/parse_statement/preprocess), CommandResult

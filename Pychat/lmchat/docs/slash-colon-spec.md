@@ -14,8 +14,9 @@ Sections are marked **DECIDED** (build against this) or **OPEN**
 
 ## 1. Core principles (DECIDED)
 
-1. **AI is explicit.** No output reaches a model unless piped there
-   with `:ai`. Slash commands alone never invoke AI.
+1. **AI is explicit.** Chat messages, commands with a prompt such as
+   `/file notes.md summarize`, and `:ai` pipelines invoke AI. A bare
+   file command does not.
 2. **Lines are the unit of execution.** A statement starts at the
    beginning of a line and runs to the end of the (possibly continued)
    line. `/commands` must always start on a new line.
@@ -55,7 +56,8 @@ Blank lines are ignored in scripts and no-ops interactively.
 ### Line continuation
 
 A statement ending in a single backslash (`\`) continues on the next
-line. The backslash and newline are replaced with a single space.
+line in scripts (`-c` file or stdin). The backslash and newline are
+replaced with a single space. Interactive continuation is not implemented.
 Continuation applies to statements only - chat messages are single
 lines (multiline chat input is a UI concern, not a grammar concern).
 
