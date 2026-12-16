@@ -29,38 +29,49 @@ def main():
                        help='Enable verbose output for debugging')
     parser.add_argument('-a', '--ass', action='store_true',
                        help='Assume endpoints work.')
+    parser.add_argument('-q', '--quiet', action='store_true',
+                       help='Suppress routine status output in non-interactive mode')
     parser.add_argument('-c', '--command', nargs='*',
                        help='Run in non-interactive command mode. Use "-" for stdin, file path to read from file, or command string')
     args = parser.parse_args()
+    interactive = not args.command and sys.stdin.isatty()
+    quiet = args.quiet and not interactive
+
+    def status(*values, **kwargs):
+        if not quiet:
+            kwargs.setdefault('file', sys.stderr)
+            print(*values, **kwargs)
     
     # Clear screen
     if not args.command:
         os.system('cls' if os.name == 'nt' else 'clear')
     else:
-        print("Running Non-Interactively", file=sys.stderr)
+        status("Running Non-Interactively")
     
     # ASCII art header (optional)
-    print("""
+    status("""
     ╔═══════════════════════════════╗
     ║       Pyttai - AI Shell       ║
     ╚═══════════════════════════════╝
-    """, file=sys.stderr)
+    """)
     
     # Initialize chat controller with verbose flag
     chat = ChatController(verbose=args.verbose,
-                          interactive=not args.command and sys.stdin.isatty())
+                          interactive=interactive, quiet=quiet)
     
     # Test connection
     if args.ass:
-        print("Skipping Testing", file=sys.stderr)
+        status("Skipping Testing")
     else:
-        print("Testing AI providers...", end="", flush=True, file=sys.stderr)
+        status("Testing AI providers...", end="", flush=True)
         if not chat.test_connection():
-            print(" FAILED", file=sys.stderr)
-            print(f"\nCannot connect to any AI provider", file=sys.stderr)
-            print("Check your provider configuration and ensure services are running.", file=sys.stderr)
+            status(" FAILED")
+            chat.error(
+                "\nCannot connect to any AI provider",
+                code="PROVIDER_CONNECTION_FAILED",
+                suggestion="Check your provider configuration and ensure services are running.")
             sys.exit(1)
-        print(" OK", file=sys.stderr)
+        status(" OK")
     
     # Register feature modules
     chat.register_feature(clipboard)
@@ -70,16 +81,16 @@ def main():
     # Show basic info
     provider = chat.providers.get_current()
     if provider:
-        print(f"\nActive Provider: {provider.name}", file=sys.stderr)
+        status(f"\nActive Provider: {chat.providers.current_provider}")
         # if hasattr(provider, 'base_url'):
         #     print(f"Server: {provider.base_url}", file=sys.stderr)
-        print(f"Model: {provider.config.get('model', 'default')}", file=sys.stderr)
-    print("\nType /help for commands, 'exit' to quit", file=sys.stderr)
-    print("-" * 40, file=sys.stderr)
+        status(f"Model: {provider.config.get('model', 'default')}")
+    status("\nType /help for commands, 'exit' to quit")
+    status("-" * 40)
 
     # Handle non-interactive mode
     if args.command:
-        print("\nRunning in command mode...", file=sys.stderr)
+        status("\nRunning in command mode...")
         
         # Check if we have a single argument
         if len(args.command) == 1:
@@ -87,21 +98,22 @@ def main():
             
             # Read from stdin
             if command_input == '-':
-                print("Reading from stdin...", file=sys.stderr)
+                status("Reading from stdin...")
                 try:
                     commands = sys.stdin.read().strip().split('\n')
                 except KeyboardInterrupt:
-                    print("\nInterrupted while reading stdin", file=sys.stderr)
+                    chat.error("\nInterrupted while reading stdin",
+                               code="INPUT_INTERRUPTED")
                     sys.exit(1)
             
             # Read from file
             elif os.path.exists(command_input):
-                print(f"Reading from file: {command_input}", file=sys.stderr)
+                status(f"Reading from file: {command_input}")
                 try:
                     with open(command_input, 'r', encoding='utf-8') as f:
                         commands = f.read().strip().split('\n')
                 except Exception as e:
-                    print(f"Error reading file: {e}", file=sys.stderr)
+                    chat.error(f"Error reading file: {e}", code="INPUT_READ_ERROR")
                     sys.exit(1)
             
             # Single command
@@ -117,12 +129,12 @@ def main():
         # Execute each command
         for cmd in commands:
             if cmd.strip():  # Skip empty lines
-                print(f"\n> {cmd}", file=sys.stderr)
+                status(f"\n> {cmd}")
                 result = chat.process_input(cmd.strip())
                 if chat.budget_aborted:
                     sys.exit(1)
                 if args.verbose is True:
-                    print(f"Debug: process_input returned: {result}")
+                    chat.logger.debug("event=command_processed result=%s", result)
                 if not result:
                     break
         
@@ -145,18 +157,18 @@ def main():
             if chat.budget_aborted:
                 sys.exit(1)
             if not result:
-                print("\nGoodbye! 👋", file=sys.stderr)
+                status("\nGoodbye! 👋")
                 break
                 
         except KeyboardInterrupt:
             break
         except EOFError:
             # Handle Ctrl+D
-            print("End of input detected. Exiting...", file=sys.stderr)
+            status("End of input detected. Exiting...")
             break
         except Exception as e:
-            print(f"\nUnexpected error: {e}", file=sys.stderr)
-            print("Type 'exit' to quit or press Enter to continue...", file=sys.stderr)
+            chat.error(f"\nUnexpected error: {e}", code="UNEXPECTED_ERROR")
+            status("Type 'exit' to quit or press Enter to continue...")
 
 if __name__ == "__main__":
     main()

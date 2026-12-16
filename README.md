@@ -107,7 +107,10 @@ true), `track_usage` (default true), `file_skip_missing` (default false),
 `system_prompt` - or become the system prompt if none is set; re-read live when
 edited, and applied on every turn including `:ai` pipelines), `workspace_root`
 (absolute path; when set, file commands cannot read/write outside it - off by
-default standalone, auto-set to `/workspace` in a container).
+default standalone, auto-set to `/workspace` in a container), and `logging`
+(`level` plus `destination`, defaulting to `INFO` and `file`; logs go to
+`~/.pyttai/pyttai.log`, or use `"destination": "syslog"` and optional
+`syslog_address` such as `/dev/log`).
 
 ### Token budgeting
 
@@ -206,11 +209,15 @@ operators (`:r` write, `:i` read, `:s`/`:ss` conditionals) are specified in
 
 PyTTAI runs as a pipeline component: status goes to stderr, results to stdout, so
 output redirects and pipes cleanly. Pass a command string, `-` for stdin, or a
-`.ptt` script path.
+`.ptt` script path. Add `-q`/`--quiet` to suppress routine status messages in
+non-interactive mode; result output and errors remain on their usual streams.
 
 ```bash
 # command string
 python3 main.py -c "/file report.md :ai summarise" > summary.txt
+
+# quiet status output, retaining result output
+python3 main.py -q -c "/file report.md :ai summarise" > summary.txt
 
 # stdin
 echo "What is this?" | python3 main.py -c -

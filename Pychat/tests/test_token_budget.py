@@ -1,5 +1,7 @@
 import unittest
+import io
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -62,6 +64,15 @@ class TokenBudgetTests(unittest.TestCase):
         usage = self.chat._handle_tokenuse_command("").content
         self.assertIn("6 tokens (estimate, fake)", usage)
         self.assertIn("3 in / 2 out", usage)
+
+    def test_stream_heading_uses_configured_provider_name(self):
+        self.chat.providers.current_provider = "grok-code"
+        self.chat.providers.providers = {"grok-code": self.provider}
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertTrue(self.chat.send_message("hello"))
+        self.assertIn("grok-code: answer", output.getvalue())
+        self.assertNotIn("Fake:", output.getvalue())
 
     def test_noninteractive_abort_removes_turn_and_stops_pipeline(self):
         self.chat.config["token_noninteractive_policy"] = "abort"

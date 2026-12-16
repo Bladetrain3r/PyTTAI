@@ -4,8 +4,9 @@ Clipboard feature - adds clipboard-related commands
 """
 
 import os
-import sys
+import logging
 from lmchat.core.models import CommandResult
+from lmchat.core.logger import log_event
 
 def create_paste_handler(chat_controller):
     """Create paste command handler"""
@@ -19,7 +20,7 @@ def create_paste_handler(chat_controller):
             try:
                 image_result = chat_controller.clipboard.get_image()
                 if image_result.success:
-                    print("Sending clipboard image...", file=sys.stderr)
+                    chat_controller.status("Sending clipboard image...")
                     image_data = image_result.content
                     chat_controller.send_image(
                         args if args else "[Pasted Image]",
@@ -30,7 +31,9 @@ def create_paste_handler(chat_controller):
             except Exception as e:
                 # Image grab failed, fall through to text clipboard
                 if args.lower() == "debug":
-                    print(f"Image clipboard error: {e}", file=sys.stderr)
+                    log_event(chat_controller.logger, logging.WARNING,
+                              "clipboard_image_failed", error=e)
+                    chat_controller.status(f"Image clipboard error: {e}")
 
         # Try text clipboard
         clipboard_result = chat_controller.clipboard.get_clipboard()
@@ -63,7 +66,7 @@ def create_paste_handler(chat_controller):
         else:
             message = clipboard_content
 
-        print("Sending clipboard content...", file=sys.stderr)
+        chat_controller.status("Sending clipboard content...")
         chat_controller.send_message(message)
         return None
 

@@ -5,6 +5,7 @@ Core ChatController - Orchestrates all components
 
 import csv
 import json
+import logging
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -19,12 +20,13 @@ from .controllers import (
     CommandController
 )
 from .providers import ProviderManager
+from .logger import configure_logger, get_logger, log_event, log_result
 
 class ChatController:
     """Main controller that orchestrates all chat functionality"""
     
     def __init__(self, config_path: Optional[Path] = None, verbose: bool = False,
-                 interactive: Optional[bool] = None):
+                 interactive: Optional[bool] = None, quiet: bool = False):
         # Force UTF-8
         sys.stdout.reconfigure(encoding='utf-8')
         sys.stdin.reconfigure(encoding='utf-8')
@@ -32,6 +34,7 @@ class ChatController:
         # Store verbose flag
         self.verbose = verbose
         self.interactive = sys.stdin.isatty() if interactive is None else interactive
+        self.quiet = quiet and not self.interactive
         self.budget_aborted = False
         
         # Setup paths
@@ -51,6 +54,11 @@ class ChatController:
         if not self.config.data:
             self.config.data = Config.get_default_config()
             self.config.save()
+
+        logging_config = self.config.get("logging", {})
+        self.logger = configure_logger(logging_config, self.app_dir)
+        if self.verbose:
+            self.logger.setLevel(logging.DEBUG)
         
         # Initialize provider manager
         self.providers = ProviderManager()
@@ -77,6 +85,32 @@ class ChatController:
 
         # Register built-in commands
         self._register_builtin_commands()
+
+    @property
+    def logger(self):
+        return getattr(self, "_logger", get_logger())
+
+    @logger.setter
+    def logger(self, value):
+        self._logger = value
+
+    def status(self, message, *args, **kwargs):
+        """Print routine status output unless quiet noninteractive mode is active."""
+        if not getattr(self, "quiet", False):
+            kwargs.setdefault("file", sys.stderr)
+            print(message, *args, **kwargs)
+
+    def log_result(self, result: CommandResult):
+        """Record a command result on the diagnostic channel."""
+        log_result(result, getattr(self, "logger", get_logger()))
+
+    def error(self, message: str, code: Optional[str] = None,
+              suggestion: Optional[str] = None):
+        """Report an error to stderr and the diagnostic log."""
+        self.log_result(CommandResult.error(message, code=code, suggestion=suggestion))
+        print(message, file=sys.stderr)
+        if suggestion:
+            print(suggestion, file=sys.stderr)
     
     def _setup_providers(self):
         """Setup LLM providers from config"""
@@ -97,7 +131,8 @@ class ChatController:
         # Add default provider
         result = self.providers.add_provider("default", default_provider)
         if not result.success:
-            print(f"Warning: Could not setup default provider: {result.error}")
+            self.error(f"Could not setup default provider: {result.error}",
+                       code=result.code)
         
         # Load additional providers from config
         providers_config = self.config.get("providers", {})
@@ -109,23 +144,26 @@ class ChatController:
             if result.success:
                 loaded_providers.append(name)
             else:
-                failed_providers.append((name, result.error))
+                failed_providers.append((name, result))
         
         # Show provider loading feedback based on verbose flag
         if self.verbose:
-            # Verbose mode: show each provider individually
             for name in loaded_providers:
-                print(f"Loaded provider: {name}")
-            for name, error in failed_providers:
-                print(f"Failed to load provider {name}: {error}")
+                self.status(f"Loaded provider: {name}")
+            for name, result in failed_providers:
+                self.error(f"Failed to load provider {name}: {result.error}",
+                           code=result.code)
         else:
             # Quiet mode: only show summary if there are multiple providers or failures
             if len(loaded_providers) > 1 or failed_providers:
                 if loaded_providers:
-                    print(f"Loaded providers: {', '.join(loaded_providers)}")
-                if failed_providers:
-                    for name, error in failed_providers:
-                        print(f"Failed to load {name}: {error}")
+                    self.status(f"Loaded providers: {', '.join(loaded_providers)}")
+                for name, result in failed_providers:
+                    self.error(f"Failed to load {name}: {result.error}",
+                               code=result.code)
+
+        for name in loaded_providers:
+            log_event(self.logger, logging.DEBUG, "provider_loaded", provider=name)
         
         # Set active provider if specified in config
         active_provider = self.config.get("active_provider")
@@ -242,13 +280,14 @@ class ChatController:
             )
 
         models = provider.get_models()
+        provider_name = self.providers.current_provider
         if not models:
             return CommandResult.error(
-                f"Could not fetch model information from {provider.name}",
+                f"Could not fetch model information from {provider_name}",
                 code="MODELS_UNAVAILABLE",
                 suggestion="Check the provider connection and API key"
             )
-        lines = [f"Available models ({provider.name}):"]
+        lines = [f"Available models ({provider_name}):"]
         lines.extend(f"  - {model['id']}" for model in models)
         return CommandResult.success_text("\n".join(lines))
 
@@ -379,7 +418,9 @@ class ChatController:
             mtime = p.stat().st_mtime
         except OSError:
             if path not in self._context_warned:
-                print(f"Warning: context_file not found: {path}", file=sys.stderr)
+                log_event(self.logger, logging.WARNING, "context_file_unavailable",
+                          path=path, reason="not_found")
+                self.status(f"Warning: context_file not found: {path}")
                 self._context_warned.add(path)
             return None
         cached = self._context_cache.get(path)
@@ -389,7 +430,9 @@ class ChatController:
             content = p.read_text(encoding="utf-8")
         except OSError as e:
             if path not in self._context_warned:
-                print(f"Warning: cannot read context_file {path}: {e}", file=sys.stderr)
+                log_event(self.logger, logging.WARNING, "context_file_unavailable",
+                          path=path, error=e)
+                self.status(f"Warning: cannot read context_file {path}: {e}")
                 self._context_warned.add(path)
             return None
         self._context_cache[path] = (mtime, content)
@@ -461,6 +504,10 @@ class ChatController:
         }
         self.session_usage.append(row)
         provider.last_usage = None
+        log_event(
+            self.logger, logging.INFO, "token_usage",
+            provider=provider_name, model=row["model"],
+            input_tokens=row["tokens_in"], output_tokens=row["tokens_out"])
 
         if not self.config.get("token_log", True):
             return
@@ -475,18 +522,20 @@ class ChatController:
                 writer.writerow([row["timestamp"], row["provider"], row["model"],
                                  row["tokens_in"], row["tokens_out"]])
         except OSError as e:
-            print(f"Warning: could not write token log: {e}", file=sys.stderr)
+            log_event(self.logger, logging.WARNING, "token_log_write_failed",
+                      error=e)
+            self.status(f"Warning: could not write token log: {e}")
 
-    @staticmethod
-    def render_result(result: CommandResult):
+    def render_result(self, result: CommandResult):
         """Render a CommandResult: content to stdout, errors/notes to stderr.
 
         NOTHING results keep stdout empty (so pipes stay clean) and print
         any informational message to stderr.
         """
+        self.log_result(result)
         if result.is_nothing:
             if result.content:
-                print(result.content, file=sys.stderr)
+                self.status(result.content)
         elif result.success:
             if result.format == OutputFormat.DATA:
                 if result.render is not None:
@@ -535,12 +584,16 @@ class ChatController:
             return messages
         if tokens <= threshold:
             return messages
-        print(f"Warning: input is {tokens} tokens ({self.last_token_estimate['source']}); "
-              f"threshold is {threshold}.", file=sys.stderr)
+        warning = (f"Warning: input is {tokens} tokens "
+                   f"({self.last_token_estimate['source']}); threshold is {threshold}.")
+        log_event(self.logger, logging.WARNING, "token_budget_warning",
+                  tokens=tokens, threshold=threshold, provider=name)
+        self.status(warning)
         if not self.interactive:
             if self.config.get("token_noninteractive_policy", "warn-and-proceed") == "abort":
                 self.budget_aborted = True
-                print("Input aborted by token budget policy.", file=sys.stderr)
+                self.error("Input aborted by token budget policy.",
+                           code="TOKEN_BUDGET")
                 return None
             return messages
 
@@ -562,8 +615,10 @@ class ChatController:
         candidate = [dict(message) for message in messages]
         candidate[-1]["content"] = self._truncate_content(content, 0)
         if self._count_input(provider, name, candidate) > threshold:
-            print("Cannot truncate enough: system, history, or images already exceed "
-                  "the threshold.", file=sys.stderr)
+            self.status("Cannot truncate enough: system, history, or images already exceed "
+                        "the threshold.")
+            log_event(self.logger, logging.WARNING, "token_budget_truncate_failed",
+                      provider=name, reason="minimum_input_exceeds_threshold")
             return None
         low, high = 0, length
         while low < high:
@@ -575,9 +630,13 @@ class ChatController:
                 high = mid - 1
         candidate[-1]["content"] = self._truncate_content(content, low)
         if self._count_input(provider, name, candidate) > threshold:
-            print("Token count changed during truncation; input cancelled.", file=sys.stderr)
+            self.status("Token count changed during truncation; input cancelled.")
+            log_event(self.logger, logging.WARNING, "token_budget_truncate_failed",
+                      provider=name, reason="count_changed")
             return None
-        print(f"Truncated latest input to {low} characters.", file=sys.stderr)
+        self.status(f"Truncated latest input to {low} characters.")
+        log_event(self.logger, logging.INFO, "token_budget_truncated",
+                  provider=name, characters=low)
         return candidate
 
     def _compact_history(self, provider, name, messages):
@@ -586,8 +645,9 @@ class ChatController:
         limit = provider.config.get("context_token_limit",
                                     self.config.get("context_token_limit"))
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 4:
-            print("Warning: autocompact requires a valid context_token_limit.",
-                  file=sys.stderr)
+            self.status("Warning: autocompact requires a valid context_token_limit.")
+            log_event(self.logger, logging.WARNING, "autocompact_skipped",
+                      reason="invalid_context_token_limit")
             return messages
         reserve = min(max((limit + 3) // 4, 4000), limit // 2)
         original_count = self.last_token_estimate["tokens"]
@@ -599,7 +659,9 @@ class ChatController:
         start = len(self.conversation.messages) - len(visible)
         history = visible[:-1]
         if not history:
-            print("Warning: no conversation history available to compact.", file=sys.stderr)
+            self.status("Warning: no conversation history available to compact.")
+            log_event(self.logger, logging.WARNING, "autocompact_skipped",
+                      reason="no_history")
             return messages
         system = [message for message in messages if message["role"] == "system"]
         summary_request = system + history + [{
@@ -610,8 +672,9 @@ class ChatController:
         count = self._count_input(provider, name, summary_request)
         output_limit = min(reserve, limit - count)
         if output_limit <= 0:
-            print("Warning: conversation is too large to summarize within the context limit.",
-                  file=sys.stderr)
+            self.status("Warning: conversation is too large to summarize within the context limit.")
+            log_event(self.logger, logging.WARNING, "autocompact_skipped",
+                      reason="summary_exceeds_context_limit")
             self._count_input(provider, name, messages)
             return messages
         try:
@@ -621,7 +684,8 @@ class ChatController:
             if not summary:
                 raise ValueError("empty summary")
         except Exception as e:
-            print(f"Warning: could not compact conversation: {e}", file=sys.stderr)
+            log_event(self.logger, logging.WARNING, "autocompact_failed", error=e)
+            self.status(f"Warning: could not compact conversation: {e}")
             self._count_input(provider, name, messages)
             return messages
         compacted = system + [
@@ -634,14 +698,18 @@ class ChatController:
             output_tokens = 4096
         if (compacted_count >= original_count or
                 compacted_count + max(output_tokens, 1) > limit):
-            print("Warning: summary did not reduce context enough; keeping history.",
-                  file=sys.stderr)
+            self.status("Warning: summary did not reduce context enough; keeping history.")
+            log_event(self.logger, logging.INFO, "autocompact_discarded",
+                      reason="summary_did_not_reduce_context")
             self._count_input(provider, name, messages)
             return messages
         self.conversation.messages[start:-1] = [
             Message("user", "[Earlier conversation summary]\n" + summary,
                     is_summary=True)]
-        print("Conversation history compacted.", file=sys.stderr)
+        self.status("Conversation history compacted.")
+        log_event(self.logger, logging.INFO, "conversation_compacted",
+                  provider=name, previous_tokens=original_count,
+                  current_tokens=compacted_count)
         return compacted
 
     def _stream_and_record(self) -> bool:
@@ -669,7 +737,7 @@ class ChatController:
         previous_messages = self.conversation.messages[:]
         messages = self._compact_history(provider, name, messages)
 
-        print(f"\n{provider.name.title()}: ", end="", flush=True)
+        print(f"\n{name}: ", end="", flush=True)
         assistant_response = ""
 
         try:
@@ -683,33 +751,36 @@ class ChatController:
                 self.conversation.add_message("assistant", assistant_response)
                 return True
 
-            print(f"Warning: empty response from {provider.name}. "
-                  "The model may have failed to load or hit its context limit.")
+            warning = (f"Warning: empty response from {name}. "
+                       "The model may have failed to load or hit its context limit.")
+            self.status(warning)
+            log_event(self.logger, logging.WARNING, "empty_provider_response",
+                      provider=name)
             if self.conversation.messages != previous_messages:
-                print("(conversation compaction reverted)", file=sys.stderr)
+                self.status("(conversation compaction reverted)")
             self.conversation.messages = previous_messages
             self.conversation.messages.pop()
             return False
 
         except Exception as e:
-            print(f"\n[{provider.name} error] {e}")
+            self.error(f"\n[{name} error] {e}", code="PROVIDER_ERROR")
             if assistant_response:
                 # Keep the partial exchange; the turn did produce content
                 self.conversation.add_message("assistant", assistant_response)
             else:
                 # Drop the failed user turn so the error doesn't repeat forever
                 if self.conversation.messages != previous_messages:
-                    print("(conversation compaction reverted)", file=sys.stderr)
+                    self.status("(conversation compaction reverted)")
                 self.conversation.messages = previous_messages
                 self.conversation.messages.pop()
-                print("(message removed from history - rephrase or fix and retry)")
+                self.status("(message removed from history - rephrase or fix and retry)")
             return False
 
     def send_message(self, message: str) -> bool:
         """Send a message and handle the response"""
         provider = self.providers.get_current()
         if not provider:
-            print("No LLM provider configured")
+            self.error("No LLM provider configured", code="NO_PROVIDER")
             return False
 
         self.conversation.add_message("user", message)
@@ -719,12 +790,13 @@ class ChatController:
         """Send a message with an image to the vision model"""
         provider = self.providers.get_current()
         if not provider:
-            print("No LLM provider configured")
+            self.error("No LLM provider configured", code="NO_PROVIDER")
             return False
 
         # Check if current provider supports vision
         if hasattr(provider, 'supports_vision') and not provider.supports_vision():
-            print("Current model doesn't support images. Switch to a vision model.")
+            self.error("Current model doesn't support images. Switch to a vision model.",
+                       code="UNSUPPORTED_IMAGE_INPUT")
             return False
 
         # Downscale oversized images instead of letting the provider reject them
@@ -732,16 +804,19 @@ class ChatController:
             result = self.file.compress_image(image_data)
             if result.success:
                 info = result.content
-                print(f"(image downscaled to {info['width']}x{info['height']} "
-                      f"to fit provider size limits)")
+                self.status(f"(image downscaled to {info['width']}x{info['height']} "
+                            "to fit provider size limits)")
+                log_event(self.logger, logging.INFO, "image_downscaled",
+                          width=info["width"], height=info["height"])
                 image_data = info["data"]
                 image_format = info["format"]
             elif len(image_data) > self.IMAGE_HARD_LIMIT:
-                print(f"Image too large to send ({len(image_data) // 1024} KB as base64, "
-                      f"limit ~{self.IMAGE_HARD_LIMIT // 1024} KB).")
-                print(f"Could not resize: {result.error}")
+                self.error(
+                    f"Image too large to send ({len(image_data) // 1024} KB as base64, "
+                    f"limit ~{self.IMAGE_HARD_LIMIT // 1024} KB): {result.error}",
+                    code="IMAGE_TOO_LARGE")
                 if result.suggestion:
-                    print(result.suggestion)
+                    self.status(result.suggestion)
                 return False
 
         message_content = [
@@ -826,7 +901,7 @@ class ChatController:
             return CommandResult.error("Input cancelled by token budget guard",
                                        code="TOKEN_BUDGET")
 
-        print(f"\n{provider.name.title()}: ", end="", flush=True)
+        print(f"\n{name}: ", end="", flush=True)
         response = ""
         try:
             for chunk in provider.stream_completion(messages):
@@ -850,7 +925,8 @@ class ChatController:
         command, args = self.commands.parse_input(statement.command_raw)
         handled, result = self.commands.execute_command(command, args)
         if not handled:
-            print(f"Unknown command: /{command} (use /help)", file=sys.stderr)
+            self.error(f"Unknown command: /{command} (use /help)",
+                       code="UNKNOWN_COMMAND")
             return True
         if result is False:
             return False
@@ -864,6 +940,8 @@ class ChatController:
             # Strict short-circuit; :s/:ss arrive in 0.3.0
             self.render_result(result)
             return True
+        if not result.is_nothing:
+            self.log_result(result)
 
         # Run the data-operator chain. Stop early on error or on a
         # nothing-to-action result - don't pipe emptiness into a model.
@@ -871,6 +949,8 @@ class ChatController:
             if not result.success or result.is_nothing:
                 break
             result = self._run_ai_segment(result, segment.provider, segment.prompt)
+            if result.success and not result.is_nothing:
+                self.log_result(result)
 
         # A successful final :ai already streamed to the client; only error
         # or nothing results still need surfacing (nothing -> stderr note).
@@ -906,7 +986,8 @@ class ChatController:
         if command:
             handled, result = self.commands.execute_command(command, args)
             if not handled:
-                print(f"Unknown command: /{command} (use /help)", file=sys.stderr)
+                self.error(f"Unknown command: /{command} (use /help)",
+                           code="UNKNOWN_COMMAND")
                 return True
             # A handler returning False (e.g. /exit) ends the session
             if result is False:
@@ -929,7 +1010,7 @@ class ChatController:
         print("Pyttai - AI Shell")
         provider = self.providers.get_current()
         if provider:
-            print(f"Provider: {provider.name}")
+            print(f"Provider: {self.providers.current_provider}")
         print("Type /help for commands, 'exit' to quit\n")
         
         while True:
@@ -941,4 +1022,4 @@ class ChatController:
                 print("\n\nGoodbye!")
                 break
             except Exception as e:
-                print(f"Error: {e}")
+                self.error(f"Error: {e}", code="UNEXPECTED_ERROR")
