@@ -1,7 +1,9 @@
 # Session Handover - 2026-06-09
 
-Orientation doc for future sessions (human or Claude). Update or replace
-when state moves on; treat staleness as a bug.
+Historical handover from 2026-06-09. Branch, release, testing, and next-step
+details below describe that session, not the current checkout. For current
+usage and implementation details, see `README.md` and `TECHNICAL_BRIEF.md`;
+`Roadmap.md` tracks future work.
 
 ## Where things stand
 

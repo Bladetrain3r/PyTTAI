@@ -1,7 +1,7 @@
 # PyTTAI Technical Brief
 
-**Reflects**: v0.2.3 (post provider-modernization and CommandResult
-standardization)
+**Reflects**: the current development snapshot (features through v0.2.6
+plus subsequent output handling, logging, tests, and token budgeting)
 **Companions**: `Roadmap.md` (direction), root `CHANGELIST` (per-version
 worklog), `Pychat/lmchat/docs/slash-colon-spec.md` (operator grammar)
 
@@ -26,6 +26,7 @@ Pychat/
     │   │                       result rendering, pipeline execution
     │   ├── parser.py           Slash-colon statement tokenizer/parser +
     │   │                       script preprocessing (comments, continuation)
+    │   ├── logger.py           Structured diagnostics
     │   ├── providers.py        LLMProvider ABC + implementations +
     │   │                       ProviderManager registry
     │   ├── controllers.py      Clipboard/File/Session/Command controllers
@@ -33,15 +34,16 @@ Pychat/
     ├── features/               Plugin modules; register_commands(chat)
     │   ├── clipboard.py        /paste (text + image clipboard)
     │   ├── file_input.py       /file (text + vision + list input)
-    │   └── file_ops.py         /ls (glob), /persist
+    │   └── file_ops.py         /ls, /find, /persist
     ├── config/                 config_example.json
     └── docs/                   Spec, reference docs, archived roadmaps
 ```
 
 Startup flow: `main.py` builds a `ChatController` (loads
 `~/.pyttai/config.json`, registers providers and builtin commands),
-registers feature modules, tests the active provider (skippable with
-`-a`), then enters either the interactive loop or command mode.
+constructs and tests configured providers, tests the active provider again
+(skippable with `-a`), registers feature modules, then enters either the
+interactive loop or command mode. `-a` does not skip provider setup tests.
 
 ## Provider Layer
 
@@ -113,7 +115,7 @@ live. `@provider` resolves lazily: configured-but-unconnected providers
 are constructed on first use with no connection test; unavailability is
 a strict segment failure. The command segment must return a
 CommandResult (bare form) to feed a chain. Pipe content: TEXT verbatim,
-DATA as pretty JSON (plain renderings per spec when commands grow them).
+DATA as its plain rendering when supplied, otherwise pretty JSON.
 
 **Invocation forms**: `/file path` = cat (images return MIME metadata,
 never base64 to the terminal); `/file path prompt` = chat-coupled turn
@@ -141,7 +143,9 @@ Unset = parameter omitted entirely.
 provider; the `providers` map adds named providers with `type` selecting
 the class from `ProviderManager.PROVIDERS`. `/config key=value` supports
 nested dotted keys (`providers.claude.model=...`) and persists
-immediately. `active_provider` selects the startup provider.
+immediately. Provider objects are initialized at startup, so restart after
+changing their settings. `active_provider` selects the startup provider if
+it connected successfully.
 
 ## Execution Modes
 
@@ -152,27 +156,23 @@ immediately. `active_provider` selects the startup provider.
 | stdin | `-c -` | newline-separated commands |
 | Script | `-c script.ptt` | one command/message per line |
 
-Flags: `-v` verbose, `-a` skip connection tests.
+Flags: `-v` verbose, `-a` skip the additional active-provider test,
+`-q` suppress routine status in non-interactive mode.
 
 ## Testing Approach
 
-No formal suite yet (roadmap debt). Validation pattern used during
-development: spin a fake OpenAI-compatible SSE server on localhost via
-`http.server`, point a `ChatController` at it with a temp `config_path`,
-drive `process_input`, and assert on captured stdout/stderr. This covers
-the full streaming path without real keys and should be the seed of a
-`tests/` directory.
+The `Pychat/tests/` unittest suite covers clipboard handling, logging,
+provider responses, and token budgeting with mocks. From `Pychat`, run
+`python3 -m unittest discover -s tests`. Install `requirements.txt` first;
+tests do not require provider API keys.
 
 ## Known Limitations
 
 - `:r`/`:rr`/`:i`/`:s`/`:ss` operators are specified but land in v0.3.0;
   pipelines currently abort on first failure.
-- `/file` list input (`["a", "b"]`) is specified but lands in v0.2.5;
-  bracket syntax is recognized and politely refused until then.
+- `/file` list input supports text files, not multimodal lists.
 - Backslash continuation works in scripts (`-c` file/stdin); interactive
   continuation is not implemented.
-- `SessionController` exists but `/persist` and session save/load
-  commands aren't wired yet (v0.2.5).
 - Local-provider vision pending a post-downscale retest.
 - No pyproject.toml/packaging; path manipulation in main.py.
 

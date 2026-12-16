@@ -20,8 +20,9 @@ development workflows.
 
 ## Design Principles
 
-1. **AI is explicit.** Slash commands never invoke AI on their own; only
-   `:ai` (and future operator kin) sends anything to a model.
+1. **AI is explicit.** Chat messages, commands with a prompt such as
+   `/file notes.md summarize`, and `:ai` pipelines send content to a model;
+   bare file commands do not.
 2. **Compose with the shell, don't replace it.** If bash/pwsh already does
    it well, PyTTAI's job is to pipe in and out of it cleanly, not to
    reimplement it.
@@ -33,7 +34,12 @@ development workflows.
 5. **Transient unless persisted.** Conversations and artifacts are
    ephemeral until deliberately saved.
 
-## Current State: v0.2.3 (complete)
+## Current State: development snapshot
+
+The checkout includes the v0.2.4–v0.2.6 features below, plus quiet
+non-interactive output, structured logging, a unittest suite, token
+estimation/guarding, and optional conversation compaction. These additions do
+not by themselves establish a new release version.
 
 - **Providers on official SDKs**: Claude (`anthropic`), OpenAI (`openai`),
   Gemini (`google-genai`), xAI/LM Studio/Ollama via OpenAI-compatible
@@ -53,7 +59,7 @@ development workflows.
 ### v0.2.4 - Implicit to Explicit
 The pivot release: AI use becomes operator-driven.
 - Token tracking per turn to CSV log; `/tokenuse` for session totals
-  (SDKs report real usage now - no estimation needed)
+  (actual provider usage is tracked separately from pre-send estimates)
 - Optional `reasoning` config key, translated per provider
   (adaptive thinking / reasoning_effort / thinking_config)
 - **`:ai` operator** - the first operator, built on CommandResults;
@@ -92,8 +98,7 @@ The pivot release: AI use becomes operator-driven.
   - Preload tokens count on every turn - visible in `/tokenuse`
   - Deferred: per-provider `context_file` blocks (top-level only for now);
     pairs with the container `PRELOAD_CONTEXT` idea from the SSH phase
-- **Token estimator + oversized-input guard** (deferred to a later 0.2.x;
-  not in the committed 0.2.6 patch): estimate tokens before
+- **Token estimator + oversized-input guard** [DONE after 0.2.6]: estimate tokens before
   sending (cheap chars/4 heuristic by default; real per-provider count
   where cheap - Anthropic/Gemini count_tokens). When an input (e.g. a
   big `/file`) exceeds `token_warn_threshold`, act:
@@ -104,7 +109,7 @@ The pivot release: AI use becomes operator-driven.
     pre-send action) and feeds `/tokenuse` visibility
 
 ### v0.2.8 - Logging
-A proper logger module in `core`, before the operator surface grows.
+The core logger is implemented; further coverage and refinements remain.
 - Replaces ad-hoc `print(..., file=sys.stderr)` with structured, levelled
   logging on stdlib `logging`. Nothing fancy - clean ISO-8601 (UTC)
   timestamp + a few flat fields, rsyslog-parsable out of the box.
@@ -122,8 +127,8 @@ A proper logger module in `core`, before the operator surface grows.
   is a separate diagnostic channel alongside it.
 
 ### v0.2.9 - Tests
-A real `tests/` suite (pytest), after logging so it covers the
-instrumented code too.
+A `tests/` unittest suite now covers clipboard, logging, provider responses,
+and token budgeting. Additional coverage remains planned:
 - Fake OpenAI-compatible SSE server fixture - the pattern already used in
   development - exercises the full streaming path with no real keys.
 - Coverage targets: parser (tokenize / parse_statement / preprocess),

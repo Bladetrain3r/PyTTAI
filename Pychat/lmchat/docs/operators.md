@@ -1,5 +1,9 @@
 # Pyttai Operator Syntax
 
+> Historical proposal, not the implemented operator reference. See
+> `../../../README.md` for currently available operators and
+> `slash-colon-spec.md` for the newer grammar and planned operators.
+
 ## Design Philosophy
 
 Python handles operators differently from shells. Instead of fighting with `|`, `>`, `>>`, `&&`, etc., Pyttai uses a consistent colon-based syntax that:

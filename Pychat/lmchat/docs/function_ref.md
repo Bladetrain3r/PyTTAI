@@ -1,5 +1,8 @@
 # Pyttai Function Reference
 
+> Historical reference; signatures and components below may be obsolete.
+> See `../../../TECHNICAL_BRIEF.md` and the source for current interfaces.
+
 ## Core Classes
 
 ### ChatController

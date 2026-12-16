@@ -1,5 +1,9 @@
 # Pyttai Architecture
 
+> Historical design notes, not a description of the current implementation.
+> See `../../../TECHNICAL_BRIEF.md` and `../../../README.md` for current
+> architecture and commands.
+
 ## Core Principles
 
 1. **Separation of Commands**: Slash commands are immutable core functions. Aliases are user territory.
