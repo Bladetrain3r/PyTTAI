@@ -70,6 +70,8 @@ Conventions:
   than crashing startup.
 - SDK typed exceptions propagate out of `stream_completion`; the
   streaming layer catches and renders them.
+- Monthly SDK and model-catalogue review, including retired-model
+  archival to `providers/legacy`: `Pychat/lmchat/docs/provider-maintenance.md`.
 
 ## Core Conventions (the contracts that matter)
 
