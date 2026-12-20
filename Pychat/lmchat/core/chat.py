@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import Optional
 
 from .models import Conversation, Config, CommandResult, Message, OutputFormat
-from .parser import parse_statement, ParseError
+from .parser import parse_statement, parse_chat_statement, ParseError, RedirectSegment
 from .controllers import (
     ClipboardController, 
     FileController,
     SessionController,
-    CommandController
+    CommandController,
+    safe_resolve
 )
 from .providers import ProviderManager
 from .logger import configure_logger, get_logger, log_event, log_result
@@ -750,6 +751,9 @@ class ChatController:
 
             if assistant_response:
                 self.conversation.add_message("assistant", assistant_response)
+                if hasattr(self, "_pipeline_chat_result"):
+                    self._pipeline_chat_result = CommandResult.success_text(
+                        assistant_response)
                 return True
 
             self.error(
@@ -780,6 +784,8 @@ class ChatController:
 
     def send_message(self, message: str) -> bool:
         """Send a message and handle the response"""
+        if hasattr(self, "_pipeline_chat_result"):
+            self._pipeline_chat_result = False
         provider = self.providers.get_current()
         if not provider:
             self.error("No LLM provider configured", code="NO_PROVIDER")
@@ -790,6 +796,8 @@ class ChatController:
 
     def send_image(self, text: str, image_data: str, image_format: str) -> bool:
         """Send a message with an image to the vision model"""
+        if hasattr(self, "_pipeline_chat_result"):
+            self._pipeline_chat_result = False
         provider = self.providers.get_current()
         if not provider:
             self.error("No LLM provider configured", code="NO_PROVIDER")
@@ -925,13 +933,24 @@ class ChatController:
     def _execute_pipeline(self, statement) -> bool:
         """Run a parsed statement with an operator chain"""
         command, args = self.commands.parse_input(statement.command_raw)
-        handled, result = self.commands.execute_command(command, args)
+        self._pipeline_chat_result = None
+        try:
+            handled, result = self.commands.execute_command(command, args)
+            chat_result = self._pipeline_chat_result
+        finally:
+            del self._pipeline_chat_result
         if not handled:
             self.error(f"Unknown command: /{command} (use /help)",
                        code="UNKNOWN_COMMAND")
             return True
         if result is False:
             return False
+        displayed = False
+        if result is None and chat_result is False:
+            return True
+        if result is None and isinstance(chat_result, CommandResult):
+            result = chat_result
+            displayed = True
         if not isinstance(result, CommandResult):
             self.render_result(CommandResult.error(
                 f"/{command} produced no pipeable output",
@@ -945,17 +964,40 @@ class ChatController:
         if not result.is_nothing:
             self.log_result(result)
 
+        return self._execute_operators(result, statement.chain, displayed)
+
+    def _execute_operators(self, result, chain, displayed=False) -> bool:
+        """Apply operators to an initial result, optionally already streamed."""
         # Run the data-operator chain. Stop early on error or on a
         # nothing-to-action result - don't pipe emptiness into a model.
-        for segment in statement.chain:
+        for segment in chain:
             if not result.success or result.is_nothing:
                 break
-            result = self._run_ai_segment(result, segment.provider, segment.prompt)
+            if isinstance(segment, RedirectSegment):
+                if not displayed:
+                    self.render_result(result)
+                    displayed = True
+                try:
+                    path, err = safe_resolve(segment.path, self.workspace_root)
+                except ValueError as e:
+                    path, err = None, f"Bad path: {e}"
+                if err:
+                    result = CommandResult.error(err, code="PATH_ESCAPE")
+                else:
+                    try:
+                        path.write_text(self._pipe_text(result), encoding="utf-8")
+                    except (OSError, ValueError) as e:
+                        result = CommandResult.error(
+                            f"Could not write file: {e}", code="FILE_WRITE_ERROR")
+                    else:
+                        self.status(f"Saved to {path}")
+            else:
+                result = self._run_ai_segment(result, segment.provider, segment.prompt)
+                displayed = result.success and not result.is_nothing
             if result.success and not result.is_nothing:
                 self.log_result(result)
 
-        # A successful final :ai already streamed to the client; only error
-        # or nothing results still need surfacing (nothing -> stderr note).
+        # Successful values have already been displayed by :ai or :r.
         if not result.success or result.is_nothing:
             self.render_result(result)
         return True
@@ -970,18 +1012,23 @@ class ChatController:
             self.render_result(self._clear_conversation())
             return True
 
-        # Statements: /-prefixed lines get parsed; everything else is chat
-        if user_input.startswith('/'):
-            try:
-                statement = parse_statement(user_input)
-            except ParseError as e:
-                self.render_result(CommandResult.error(
-                    f"Parse error: {e}", code="PARSE_ERROR",
-                    suggestion='Quote prompt text containing ":" words, '
-                               'e.g. :ai "explain what :this does"'))
-                return True
-            if statement.chain:
+        try:
+            statement = (parse_statement(user_input) if user_input.startswith('/')
+                         else parse_chat_statement(user_input))
+        except ParseError as e:
+            self.render_result(CommandResult.error(
+                f"Parse error: {e}", code="PARSE_ERROR",
+                suggestion='Quote prompt text containing ":" words, '
+                           'e.g. :ai "explain what :this does"'))
+            return True
+        if statement.chain:
+            if user_input.startswith('/'):
                 return self._execute_pipeline(statement)
+            if self.send_message(statement.command_raw):
+                result = CommandResult.success_text(
+                    self.conversation.messages[-1].content)
+                return self._execute_operators(result, statement.chain, displayed=True)
+            return True
 
         # Plain slash command (no operators)
         command, args = self.commands.parse_input(user_input)

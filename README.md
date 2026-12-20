@@ -205,22 +205,30 @@ container itself. The default container workspace boundary is `/workspace`.
 
 ## Operators
 
-Operators chain off a command with `:`. They use the preceding output as input -
-no AI is involved unless you use `:ai`.
+Operators chain off a command or chat prompt with `:`. They use the preceding
+output as input. A plain prompt and a command with a prompt use conversation
+history; `:ai` runs a separate, stateless request.
 
 | Operator | What it does |
 |---|---|
 | `:ai [prompt]` | Send the preceding output (plus optional prompt) to the **current** provider. Stateless - it does not join or read the conversation. |
 | `:ai@provider [prompt]` | Same, but via a named provider for this segment only (transient). |
+| `:r <path>` | Write the preceding output to a UTF-8 file (overwrite), display it, and pass it on. Quote paths containing spaces. |
+
+A successful `:r` prints the resolved path to stderr unless quiet mode is active.
+To discuss an operator literally in chat, use double quotes or inline code,
+for example ``Explain `example :r file.txt` :r explanation.txt``.
 
 The `@` selector also works on commands as a variant: `/persist@context`. More
-operators (`:r` write, `:i` read, `:s`/`:ss` conditionals) are specified in
+operators (`:i` read, `:s`/`:ss` conditionals) are specified in
 `Pychat/lmchat/docs/slash-colon-spec.md` and arrive in v0.3.0.
 
 ### Getting started
 ```
 /file document.txt summarise this for me        # file + prompt -> conversation
 /file notes.md :ai one-line summary             # pipeline, stateless
+/file notes.md :ai one-line summary :r summary.txt # display and save response
+Generate a short HTML tutorial :r tutorial.html # chat, then display and save
 /file ["a.py", "b.py"] where do these differ?   # multiple files
 /ls **/*.py :ai which looks riskiest to refactor?
 /paste give me a bash one-liner for this
