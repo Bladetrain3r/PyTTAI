@@ -49,7 +49,8 @@ Each input line is exactly one of:
 Chat messages can feed registered operators such as `:r` and `:ai`. The
 prompt before the first operator is sent as a normal conversation turn;
 its streamed response feeds the chain. Unknown colon words before the
-first operator remain literal chat text, as do operators inside double quotes.
+first operator remain literal chat text, as do operators inside double quotes
+or paired single backticks in the chat prompt.
 Without an operator, chat messages are sent verbatim.
 
 Blank lines are ignored in scripts and no-ops interactively.

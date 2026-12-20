@@ -52,7 +52,7 @@ CHAT_OPERATOR_PATTERN = re.compile(
 RESERVED_TOKENS = {"::", ":json"}
 
 
-def tokenize(line: str) -> List[Token]:
+def tokenize(line: str, *, chat: bool = False) -> List[Token]:
     """Split a statement into tokens, honouring quotes and bracket lists."""
     tokens = []
     i = 0
@@ -116,7 +116,16 @@ def tokenize(line: str) -> List[Token]:
         else:
             j = i
             while j < n and not line[j].isspace():
+                # Inline code in chat can contain literal operator examples.
+                # Keep the original span intact, including its whitespace.
+                if chat and line[j] == '`':
+                    end = line.find('`', j + 1)
+                    if end != -1:
+                        j = end + 1
+                        continue
                 j += 1
+            if chat and tokens and CHAT_OPERATOR_PATTERN.fullmatch(line[i:j]):
+                chat = False  # The operator suffix uses the command grammar.
             tokens.append(Token(line[i:j], start))
             i = j
 
@@ -143,7 +152,7 @@ def parse_chat_statement(line: str) -> Statement:
 
 
 def _parse_line(line: str, chat: bool) -> Statement:
-    tokens = tokenize(line)
+    tokens = tokenize(line, chat=chat)
     if not tokens:
         raise ParseError("Empty statement")
 

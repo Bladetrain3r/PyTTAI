@@ -989,6 +989,8 @@ class ChatController:
                     except (OSError, ValueError) as e:
                         result = CommandResult.error(
                             f"Could not write file: {e}", code="FILE_WRITE_ERROR")
+                    else:
+                        self.status(f"Saved to {path}")
             else:
                 result = self._run_ai_segment(result, segment.provider, segment.prompt)
                 displayed = result.success and not result.is_nothing

@@ -215,6 +215,10 @@ history; `:ai` runs a separate, stateless request.
 | `:ai@provider [prompt]` | Same, but via a named provider for this segment only (transient). |
 | `:r <path>` | Write the preceding output to a UTF-8 file (overwrite), display it, and pass it on. Quote paths containing spaces. |
 
+A successful `:r` prints the resolved path to stderr unless quiet mode is active.
+To discuss an operator literally in chat, use double quotes or inline code,
+for example ``Explain `example :r file.txt` :r explanation.txt``.
+
 The `@` selector also works on commands as a variant: `/persist@context`. More
 operators (`:i` read, `:s`/`:ss` conditionals) are specified in
 `Pychat/lmchat/docs/slash-colon-spec.md` and arrive in v0.3.0.

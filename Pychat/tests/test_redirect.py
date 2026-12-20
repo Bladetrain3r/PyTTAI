@@ -97,6 +97,26 @@ class RedirectTests(unittest.TestCase):
         ])
         self.assertEqual(self.chat.conversation.messages[-1].content, "hello world")
 
+    def test_plain_prompt_redirect_confirms_path_unless_quiet(self):
+        path = self.root / "Tutorial.html"
+        prompt = "Produce a static HTML page explaining LLMs"
+        for quiet in (False, True):
+            self.chat.quiet = quiet
+            out, err = self.run_input(f"{prompt} :r {path}")
+            self.assertEqual(self.provider.calls[-1][-1]["content"], prompt)
+            self.assertEqual(path.read_bytes(), b"hello world")
+            self.assertEqual(out, "hello world\n")
+            self.assertEqual(f"Saved to {path}" in err, not quiet)
+            path.unlink()
+
+    def test_inline_code_is_literal_before_real_redirect(self):
+        path = self.root / "output"
+        prompt = f"Explain (`example :r {self.root}/unwanted`) and `x :ai revise`"
+        self.run_input(f"{prompt} :r {path}")
+        self.assertEqual(self.provider.calls[0][-1]["content"], prompt)
+        self.assertEqual(len(self.provider.calls), 1)
+        self.assertEqual(list(self.root.iterdir()), [path])
+
     def test_chat_response_feeds_following_ai_and_redirect(self):
         path = self.root / "output"
         out, _ = self.run_input(f"Generate HTML :ai revise :r {path}")
@@ -200,6 +220,7 @@ class RedirectTests(unittest.TestCase):
                 out, err = self.run_input(f'/source :r "{path}" :ai')
                 self.assertEqual(out, "source\ntext\n")
                 self.assertIn("Error:", err)
+                self.assertNotIn("Saved to", err)
                 self.assertEqual(self.provider.calls, [])
                 self.assertFalse(outside.exists())
 
