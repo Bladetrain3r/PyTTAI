@@ -44,12 +44,13 @@ Each input line is exactly one of:
 |---|---|---|
 | `/`              | **Statement** | Yes |
 | `#` (scripts only) | Comment - ignored | No |
-| anything else    | **Chat message** | **No** |
+| anything else    | **Chat message** | Registered operators |
 
-Chat messages are sent to the current provider verbatim. A plain
-conversational message containing ` :s ` or `note: this` is never
-parsed for operators. This rule is what keeps operators from
-contaminating natural language.
+Chat messages can feed registered operators such as `:r` and `:ai`. The
+prompt before the first operator is sent as a normal conversation turn;
+its streamed response feeds the chain. Unknown colon words before the
+first operator remain literal chat text, as do operators inside double quotes.
+Without an operator, chat messages are sent verbatim.
 
 Blank lines are ignored in scripts and no-ops interactively.
 
@@ -64,19 +65,20 @@ lines (multiline chat input is a UI concern, not a grammar concern).
 ## 3. Statement structure (DECIDED)
 
 ```
-/command [input] [params...] [:op [opargs]]...
+(/command [input] [params...] | chat prompt) [:op [opargs]]...
 ```
 
 - A statement is a **pipeline** of segments separated by operator
   tokens.
-- The first segment is always a slash command: `command -> input ->
+- The first segment is a chat prompt or a slash command: `command -> input ->
   params` in that order (e.g. `/file roadmap.txt` = command `file`,
   input `roadmap.txt`).
 - Each subsequent segment begins with an operator token and consumes
   the **CommandResult of the preceding segment** as its input.
 - Operator tokens are recognized only as whitespace-delimited words
   beginning with `:` that match the operator registry. Unknown `:words`
-  in a statement are a parse error (fail loudly, before execution).
+  in slash statements or after the first operator are a parse error
+  (fail loudly, before execution).
 
 ### Quoting
 
@@ -285,7 +287,7 @@ script      := line*
 line        := comment | blank | statement | chat
 comment     := "#" .*                          ; scripts only
 statement   := "/" word segment-args (operator segment-args)*
-chat        := <any line not starting with "/" or "#">
+chat        := <chat prompt> (operator segment-args)*
 operator    := ":" opname [ "@" word ]         ; from registry only
 segment-args:= (word | quoted)*
 quoted      := '"' (escaped | <not '"'>)* '"'

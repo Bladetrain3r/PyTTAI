@@ -205,8 +205,9 @@ container itself. The default container workspace boundary is `/workspace`.
 
 ## Operators
 
-Operators chain off a command with `:`. They use the preceding output as input -
-no AI is involved unless you use `:ai`.
+Operators chain off a command or chat prompt with `:`. They use the preceding
+output as input. A plain prompt and a command with a prompt use conversation
+history; `:ai` runs a separate, stateless request.
 
 | Operator | What it does |
 |---|---|
@@ -223,6 +224,7 @@ operators (`:i` read, `:s`/`:ss` conditionals) are specified in
 /file document.txt summarise this for me        # file + prompt -> conversation
 /file notes.md :ai one-line summary             # pipeline, stateless
 /file notes.md :ai one-line summary :r summary.txt # display and save response
+Generate a short HTML tutorial :r tutorial.html # chat, then display and save
 /file ["a.py", "b.py"] where do these differ?   # multiple files
 /ls **/*.py :ai which looks riskiest to refactor?
 /paste give me a bash one-liner for this

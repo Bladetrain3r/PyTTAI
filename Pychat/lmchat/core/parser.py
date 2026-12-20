@@ -3,14 +3,15 @@
 Statement parser for the slash-colon command system.
 
 Implements the tokenizer and statement splitting defined in
-docs/slash-colon-spec.md. Lines starting with '/' are statements and get
-parsed here; everything else is chat and never touches this module.
+docs/slash-colon-spec.md. Slash commands and chat messages may feed
+operator chains.
 
 Tokenizer states: normal, in-quotes, bracket-list. Per the spec, if it
 needs more states than that, scope has crept.
 """
 
 from dataclasses import dataclass
+import re
 from typing import List, Optional, Union
 
 
@@ -45,6 +46,8 @@ class Statement:
 
 # Operator registry - :rr/:i/:s/:ss arrive in v0.3.0
 OPERATORS = {"ai", "r"}
+CHAT_OPERATOR_PATTERN = re.compile(
+    r'(?:^|\s):(?:' + '|'.join(map(re.escape, OPERATORS)) + r')(?:@[^\s]*)?(?=\s|$)')
 # Reserved tokens: parse errors today, may gain meaning later
 RESERVED_TOKENS = {"::", ":json"}
 
@@ -129,6 +132,17 @@ def parse_statement(line: str) -> Statement:
     if not line.startswith('/'):
         raise ValueError("parse_statement expects a /-prefixed statement")
 
+    return _parse_line(line, chat=False)
+
+
+def parse_chat_statement(line: str) -> Statement:
+    """Parse recognized operators in chat, leaving ordinary text untouched."""
+    if not CHAT_OPERATOR_PATTERN.search(line):
+        return Statement(command_raw=line, chain=[])
+    return _parse_line(line, chat=True)
+
+
+def _parse_line(line: str, chat: bool) -> Statement:
     tokens = tokenize(line)
     if not tokens:
         raise ParseError("Empty statement")
@@ -139,10 +153,13 @@ def parse_statement(line: str) -> Statement:
         t = tokens[idx]
         if t.quoted or not t.text.startswith(':'):
             continue
+        name, at, provider = t.text[1:].partition('@')
+        # Unrecognized colon words in the prompt remain ordinary chat text.
+        if chat and not ops and name not in OPERATORS:
+            continue
         if t.text in RESERVED_TOKENS:
             raise ParseError(
                 f"'{t.text}' is reserved and has no behavior yet")
-        name, at, provider = t.text[1:].partition('@')
         if name not in OPERATORS:
             raise ParseError(
                 f"Unknown operator '{t.text}' - quote it if it's prompt text")

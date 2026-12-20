@@ -4,12 +4,14 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from lmchat.core.chat import ChatController
-from lmchat.core.controllers import CommandController
+from lmchat.core.controllers import CommandController, FileController
 from lmchat.core.models import CommandResult, Conversation
 from lmchat.core.parser import ParseError, parse_statement
 from lmchat.core.providers import LLMProvider
+from lmchat.features.file_input import create_file_handler
 
 
 class FakeProvider:
@@ -82,6 +84,94 @@ class RedirectTests(unittest.TestCase):
         out, _ = self.run_input(f"/source :r {path}")
         self.assertEqual(out, "source\ntext\n")
         self.assertEqual(path.read_text(encoding="utf-8"), "source\ntext")
+
+    def test_chat_response_is_written_and_remains_in_conversation(self):
+        path = self.root / "output file.txt"
+        self.chat.conversation.add_message("assistant", "earlier")
+        out, _ = self.run_input(f'Generate HTML :r "{path}"')
+        self.assertEqual(out, "hello world\n")
+        self.assertEqual(path.read_text(encoding="utf-8"), "hello world")
+        self.assertEqual(self.provider.calls[0], [
+            {"role": "assistant", "content": "earlier"},
+            {"role": "user", "content": "Generate HTML"},
+        ])
+        self.assertEqual(self.chat.conversation.messages[-1].content, "hello world")
+
+    def test_chat_response_feeds_following_ai_and_redirect(self):
+        path = self.root / "output"
+        out, _ = self.run_input(f"Generate HTML :ai revise :r {path}")
+        self.assertEqual(out, "hello world\nhello world\n")
+        self.assertEqual(self.provider.calls[1][-1]["content"], "revise\n\nhello world")
+        self.assertEqual(path.read_text(encoding="utf-8"), "hello world")
+        self.assertEqual(len(self.chat.conversation.messages), 2)
+
+    def test_chat_coupled_file_response_feeds_redirect(self):
+        source, output = self.root / "source.txt", self.root / "output"
+        source.write_text("file content", encoding="utf-8")
+        self.chat.file = FileController()
+        self.chat.commands.register_command("file", create_file_handler(self.chat))
+        out, _ = self.run_input(f"/file {source} summarize :r {output}")
+        self.assertEqual(out, "hello world\n")
+        self.assertEqual(output.read_text(encoding="utf-8"), "hello world")
+        self.assertIn("summarize", self.provider.calls[0][-1]["content"])
+        self.assertIn("file content", self.provider.calls[0][-1]["content"])
+
+    def test_chat_coupled_image_response_feeds_redirect(self):
+        output = self.root / "output"
+        self.chat.file = SimpleNamespace(read_file=Mock(
+            return_value=CommandResult.success_data({
+                "data": "encoded", "format": "png",
+            })))
+        self.chat.commands.register_command("file", create_file_handler(self.chat))
+        out, _ = self.run_input(f"/file image.png describe :r {output}")
+        self.assertEqual(out, "hello world\n")
+        self.assertEqual(output.read_text(encoding="utf-8"), "hello world")
+        self.assertEqual(self.provider.calls[0][-1]["content"][0]["text"], "describe")
+
+    def test_plain_chat_without_operator_is_unchanged(self):
+        for prompt in ('Explain "use :r literally"', "Explain :unknown", 'unclosed "quote'):
+            with self.subTest(prompt=prompt):
+                self.run_input(prompt)
+                self.assertEqual(self.provider.calls[-1][-1]["content"], prompt)
+
+    def test_chat_invalid_redirect_does_not_call_provider(self):
+        for prompt in ("Generate HTML :r", "Generate HTML :r one two",
+                       "Generate HTML :r@fake file"):
+            with self.subTest(prompt=prompt):
+                out, err = self.run_input(prompt)
+                self.assertEqual(out, "")
+                self.assertIn("Parse error", err)
+                self.assertEqual(self.provider.calls, [])
+
+    def test_failed_chat_does_not_run_operators(self):
+        path = self.root / "output"
+
+        def fail(messages):
+            yield "partial"
+            raise RuntimeError("provider failed")
+
+        self.provider.stream_completion = fail
+        out, err = self.run_input(f"Generate HTML :r {path} :ai")
+        self.assertEqual(out, "partial\n")
+        self.assertIn("provider failed", err)
+        self.assertFalse(path.exists())
+
+    def test_failed_command_chat_does_not_run_operators(self):
+        source, output = self.root / "source.txt", self.root / "output"
+        source.write_text("file content", encoding="utf-8")
+        self.chat.file = FileController()
+        self.chat.commands.register_command("file", create_file_handler(self.chat))
+
+        def fail(messages):
+            raise RuntimeError("provider failed")
+            yield
+
+        self.provider.stream_completion = fail
+        out, err = self.run_input(f"/file {source} summarize :r {output}")
+        self.assertEqual(out, "")
+        self.assertIn("provider failed", err)
+        self.assertNotIn("NOT_PIPEABLE", err)
+        self.assertFalse(output.exists())
 
     def test_invalid_syntax_fails_before_executing_source(self):
         for suffix in (":r", ":r one two", ':r ""', ":r@fake file"):
