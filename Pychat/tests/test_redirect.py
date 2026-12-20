@@ -1,0 +1,118 @@
+import io
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+
+from lmchat.core.chat import ChatController
+from lmchat.core.controllers import CommandController
+from lmchat.core.models import CommandResult, Conversation
+from lmchat.core.parser import ParseError, parse_statement
+from lmchat.core.providers import LLMProvider
+
+
+class FakeProvider:
+    config = {"model": "fake"}
+    last_usage = None
+    count_tokens = LLMProvider.count_tokens
+
+    def __init__(self):
+        self.calls = []
+
+    def stream_completion(self, messages):
+        self.calls.append(messages)
+        yield "hello"
+        yield " world"
+
+
+class RedirectTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.chat = ChatController.__new__(ChatController)
+        self.chat.workspace_root = self.root
+        self.chat.commands = CommandController()
+        self.chat.commands.register_command(
+            "source", lambda args: CommandResult.success_text("source\ntext"))
+        self.chat.commands.register_command(
+            "data", lambda args: CommandResult.success_data({"value": 1}, render="rendered"))
+        self.chat.commands.register_command(
+            "empty", lambda args: CommandResult.nothing("nothing"))
+        self.chat.commands.register_command(
+            "failure", lambda args: CommandResult.error("source failed"))
+        self.provider = FakeProvider()
+        self.chat.providers = SimpleNamespace(
+            get_current=lambda: self.provider, current_provider="fake",
+            providers={"fake": self.provider})
+        self.chat.config = {"token_log": False}
+        self.chat.interactive = False
+        self.chat.budget_aborted = False
+        self.chat.conversation = Conversation()
+        self.chat.session_usage = []
+        self.chat.last_token_estimate = None
+        self.chat._build_system_prompt = lambda: None
+
+    def run_input(self, command):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            self.assertTrue(self.chat.process_input(command))
+        return stdout.getvalue(), stderr.getvalue()
+
+    def test_ai_response_is_displayed_once_and_written_verbatim(self):
+        path = self.root / "output file.txt"
+        path.write_text("old", encoding="utf-8")
+        out, err = self.run_input(f'/source :ai summarize :r "{path}"')
+        self.assertEqual(out, "hello world\n")
+        self.assertEqual(path.read_text(encoding="utf-8"), "hello world")
+        self.assertEqual(self.provider.calls[0][-1]["content"], "summarize\n\nsource\ntext")
+        self.assertNotIn("Error:", err)
+
+    def test_source_data_tees_once_and_continues_to_ai(self):
+        first, second = self.root / "one", self.root / "two"
+        out, _ = self.run_input(f"/data :r {first} :r {second} :ai")
+        self.assertEqual(out, "rendered\nhello world\n")
+        self.assertEqual(first.read_text(encoding="utf-8"), "rendered")
+        self.assertEqual(second.read_text(encoding="utf-8"), "rendered")
+        self.assertEqual(self.provider.calls[0][-1]["content"], "rendered")
+
+    def test_source_is_displayed_and_written(self):
+        path = self.root / "output"
+        out, _ = self.run_input(f"/source :r {path}")
+        self.assertEqual(out, "source\ntext\n")
+        self.assertEqual(path.read_text(encoding="utf-8"), "source\ntext")
+
+    def test_invalid_syntax_fails_before_executing_source(self):
+        for suffix in (":r", ":r one two", ':r ""', ":r@fake file"):
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(ParseError):
+                    parse_statement(f"/source {suffix}")
+                out, err = self.run_input(f"/source {suffix}")
+                self.assertEqual(out, "")
+                self.assertIn("Parse error", err)
+
+    def test_failed_or_empty_source_does_not_write(self):
+        path = self.root / "output"
+        for command in ("failure", "empty"):
+            with self.subTest(command=command):
+                self.run_input(f"/{command} :r {path} :ai")
+                self.assertFalse(path.exists())
+                self.assertEqual(self.provider.calls, [])
+
+    def test_write_failures_and_workspace_escape_stop_chain(self):
+        outside = self.root.parent / (self.root.name + "-outside")
+        self.addCleanup(outside.unlink, missing_ok=True)
+        link = self.root / "link"
+        link.symlink_to(outside)
+        for path in (self.root / "missing" / "file", self.root, outside, link):
+            with self.subTest(path=path):
+                out, err = self.run_input(f'/source :r "{path}" :ai')
+                self.assertEqual(out, "source\ntext\n")
+                self.assertIn("Error:", err)
+                self.assertEqual(self.provider.calls, [])
+                self.assertFalse(outside.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

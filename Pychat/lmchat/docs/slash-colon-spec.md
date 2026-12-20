@@ -124,9 +124,9 @@ Operators fall into two kinds, mirroring the shell's distinction between
 
 | Operator | Kind | Function | Status |
 |---|---|---|---|
-| `:r <path>`  | data | Write running value to file. Result = success/failure of the write (not the content). | DECIDED |
+| `:r <path>`  | data | Write the running value to a UTF-8 file (overwrite), display it, and pass it through; a failed write aborts the chain. | IMPLEMENTED |
 | `:rr <path>` | data | Append running value to file. | DECIDED |
-| `:i <path>`  | data | Read `<path>` and emit its content as the running value (TEXT, or DATA/MIME for non-text - same as `/file` bare). The explicit path means it ignores the preceding value; it is `/file`-bare usable mid-pipeline. Primary use: read back a file just written with `:r` to keep processing it. Missing/unreadable = strict failure. | DECIDED |
+| `:i <path>`  | data | Read `<path>` and emit its content as the running value (TEXT, or DATA/MIME for non-text - same as `/file` bare). The explicit path means it ignores the preceding value; it is `/file`-bare usable mid-pipeline. Missing/unreadable = strict failure. | DECIDED |
 | `:s`  | control | Run the following segment only if the running result **succeeded** (bash `&&`). | DECIDED |
 | `:ss` | control | Run the following segment only if the running result **failed** (bash `||`). | DECIDED |
 | `:p <cmd>` | data | Pipe value to an internal command. | DEFERRED until /ls, /grep etc. exist |

@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import Optional
 
 from .models import Conversation, Config, CommandResult, Message, OutputFormat
-from .parser import parse_statement, ParseError
+from .parser import parse_statement, ParseError, RedirectSegment
 from .controllers import (
     ClipboardController, 
     FileController,
     SessionController,
-    CommandController
+    CommandController,
+    safe_resolve
 )
 from .providers import ProviderManager
 from .logger import configure_logger, get_logger, log_event, log_result
@@ -947,15 +948,33 @@ class ChatController:
 
         # Run the data-operator chain. Stop early on error or on a
         # nothing-to-action result - don't pipe emptiness into a model.
+        displayed = False
         for segment in statement.chain:
             if not result.success or result.is_nothing:
                 break
-            result = self._run_ai_segment(result, segment.provider, segment.prompt)
+            if isinstance(segment, RedirectSegment):
+                if not displayed:
+                    self.render_result(result)
+                    displayed = True
+                try:
+                    path, err = safe_resolve(segment.path, self.workspace_root)
+                except ValueError as e:
+                    path, err = None, f"Bad path: {e}"
+                if err:
+                    result = CommandResult.error(err, code="PATH_ESCAPE")
+                else:
+                    try:
+                        path.write_text(self._pipe_text(result), encoding="utf-8")
+                    except (OSError, ValueError) as e:
+                        result = CommandResult.error(
+                            f"Could not write file: {e}", code="FILE_WRITE_ERROR")
+            else:
+                result = self._run_ai_segment(result, segment.provider, segment.prompt)
+                displayed = result.success and not result.is_nothing
             if result.success and not result.is_nothing:
                 self.log_result(result)
 
-        # A successful final :ai already streamed to the client; only error
-        # or nothing results still need surfacing (nothing -> stderr note).
+        # Successful values have already been displayed by :ai or :r.
         if not result.success or result.is_nothing:
             self.render_result(result)
         return True
