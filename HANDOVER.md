@@ -38,6 +38,10 @@ The 0.3.1 exit-code contract is documented in Roadmap.md. It remains
 unimplemented. Status 4 signals provider failure and never promises that
 repeating a request is safe.
 
+Design the optional decision capability in 0.3.0 for planned `:decide`
+in 0.3.5. TECHNICAL_BRIEF.md records Nimble and Decider 2B tags and
+the optional comparison. Inventory verified only. No inference performed.
+
 Next implement 0.3.0 with mock provider call counters for startup probes,
 token counts and generation. A failed local selection must leave every
 unselected provider untouched. Verify offline file commands separately.

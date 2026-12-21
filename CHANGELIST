@@ -118,6 +118,9 @@ See Pychat/lmchat/docs/slash-colon-spec.md for the operator grammar.
 [ ] Resolve providers lazily for all requests, including switches and token
     counts. Test zero offline calls and zero fallback to mock cloud.
 
+[ ] Design optional decision capability alongside generation. Distinguish
+    fixed vocabularies from caller-supplied candidates without network probes.
+
 ## v0.3.1 - CLI modes and outcomes
 [ ] Reserve -c for one statement. Migrate trusted scripts to -f FILE or -f -.
 [ ] Reject implicit piped commands. Document the breaking change before rollout.
@@ -142,6 +145,13 @@ See Pychat/lmchat/docs/slash-colon-spec.md for the operator grammar.
 [ ] Redact config secrets and keep payloads out of file and syslog diagnostics.
 [ ] Add --no-context and required/optional preload handling, including -q.
 [ ] Exercise the CLI against a local streaming fixture with injected failures.
+
+## v0.3.5 - Bounded decisions
+[ ] Add :decide [labels] and :decide@provider [labels] with optional instruction.
+[ ] Implement provider adapters and validate the full choice before display.
+[ ] Test exact output, abstention, NOTHING, exit codes and no automatic fallback.
+[ ] Compare local Nimble and Decider 2B separately from mock regression tests.
+    See TECHNICAL_BRIEF.md for the Ollama inventory and trial protocol.
 
 ## v0.4 - Installation, configuration and deployment
 [ ] Package a pyttai executable. Test fresh installs and shell migration.

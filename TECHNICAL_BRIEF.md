@@ -185,6 +185,44 @@ Never classify failures by parsing stderr.
   every new error code. Exercise all classes with fake providers and
   check that quiet mode changes no status and later statements never run.
 
+## Planned decision providers
+
+Design during 0.3.0 provider registration, implement with `:decide` in
+0.3.5. Expose a decision operation taking input text, ordered candidates
+and an optional instruction. Describe support independently of chat.
+A fixed classifier advertises its vocabulary and any restrictions on
+instructions. Validate compatibility before requesting a decision.
+
+Native System One adapters can decode a structured selection or index
+using the declared backend format and the original candidate order.
+Check bounds and membership. A generator can use constrained decoding or
+an explicitly configured prompt-based adapter. Validate the complete
+choice on every path using the [operator contract](Pychat/lmchat/docs/slash-colon-spec.md#bounded-decisions).
+Do not assume every chat provider implements decisions. Keep input content
+out of diagnostics and preserve typed failures through the CLI boundary.
+
+### Local decision trial
+
+Ollama inventory checked 2026-12-21. These are candidates for evaluation.
+The names alone establish neither protocol support nor quality.
+
+| Local tag | Observed digest prefix |
+|---|---|
+| `nimble:latest` | `24e550a16a70` |
+| `hf.co/cosetoenor/decider-2b-GGUF:latest` | `db2217d471c8` |
+
+1. Verify each model's template, required interface and supported choices.
+   Record the full digest, adapter and settings for each run. Flag an
+   incompatible model explicitly. Never silently substitute a different one.
+2. Prepare the same labelled synthetic tickets for both models before
+   inference. Include clear examples, ambiguous cases with `unknown` and
+   ticket text resembling instructions. Repeat with reversed label order.
+3. Run one model at a time when the shared GPU is free. Record raw valid
+   choices, rejected responses, errors, abstentions and elapsed time.
+   Report valid choices / all trials and correct choices / all trials,
+   including changes after reordering. A valid label can still be wrong.
+   Keep live inference out of the default test suite.
+
 ## Testing Approach
 
 The `Pychat/tests/` unittest suite covers redirects, clipboard handling, logging,
@@ -199,7 +237,7 @@ tests do not require provider API keys.
 - `-c` guesses whether an argument is a path and applies script preprocessing.
   Both `-c -` and implicit piped input can execute commands. Planned `-f`
   separates trusted scripts from statements and raw `/stdin` data.
-- Chains stop on failure today. Only `:rr` remains planned for 0.3.
+- Chains stop on failure today. `:rr` and `:decide` are planned for 0.3.
 - Debug result logging can include payloads. Quiet mode hides some missing
   context warnings. Text reads fall back to Latin-1 on invalid UTF-8.
 - `:r` writes directly to the destination. Streaming can expose partial

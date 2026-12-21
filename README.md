@@ -241,7 +241,8 @@ For a text input path containing spaces, use the list form
 because Python list literals interpret backslash escapes.
 
 The `@` selector also selects command variants such as `/persist@context`.
-Append (`:rr`) is planned. Branching belongs in the calling shell.
+Append (`:rr`) and [bounded decisions](Pychat/lmchat/docs/slash-colon-spec.md#bounded-decisions)
+(`:decide`) are planned. Branching belongs in the calling shell.
 
 ### Getting started
 ```

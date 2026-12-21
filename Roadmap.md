@@ -86,6 +86,10 @@ providers and temporary configs, without real credentials or model calls.
   error even under `-q`, and zero calls of any kind to cloud. Check both
   file and context markers. Also test a successful explicit switch.
 
+- Design the provider capability interface for 0.3.5. A provider can
+  generate text, choose a label, or support both. Resolve capabilities
+  from configuration without probing every endpoint.
+
 ### 0.3.1 — Separate scripts, statements and process outcomes
 
 | Intent | Current CLI | Planned CLI |
@@ -120,9 +124,9 @@ the process status. Branch on the number. Diagnostic wording can change.
 |---|---|---|
 | 0 | Success or NOTHING | Completed work, empty search, clean `/exit` |
 | 1 | Unexpected internal failure | Unclassified exception or unmapped error |
-| 2 | Usage, configuration, input or confinement | Bad flag, parse error, unknown provider, missing input, invalid UTF-8, workspace escape |
+| 2 | Usage, configuration, input or confinement | Bad flag, parse error, unknown provider, invalid candidate list, missing input, invalid UTF-8, workspace escape |
 | 3 | Local policy stop | Token budget abort, missing required context |
-| 4 | Provider or transport failure | Connection refused, HTTP 429 or 503, timeout, empty response, interrupted model stream |
+| 4 | Provider or transport failure | Connection refused, HTTP 429 or 503, timeout, empty response, interrupted stream, out-of-set or malformed decision |
 | 5 | Output or persistence failure | Redirect, append or session write failed |
 
 Status 0 does not guarantee a new file. NOTHING skips redirects. Status 4
@@ -189,6 +193,28 @@ exit "$rc"
   inject a write failure and verify exit code, both streams, history,
   previous destination bytes and absence of later script side effects.
 
+### 0.3.5 — Bounded decisions
+
+Give the shell a single validated label it can branch on. The caller
+chooses the allowed outcomes and owns every action that follows.
+This proposed statement uses a configured provider alias.
+
+```ptt
+/file ticket.txt :decide@local [bug,feature,support,unknown] Classify the ticket
+```
+
+- Add `:decide` and `:decide@name` using the
+  [decision contract](Pychat/lmchat/docs/slash-colon-spec.md#bounded-decisions).
+  Support native System One decision endpoints, fixed-label classifiers
+  and generators with validated output through the same provider interface.
+- Buffer the decision until validated. Test valid negative labels, explicit
+  abstention, unsupported choices, extra prose, interrupted replies and
+  redirects. A rejected answer must never reach stdout or a later operator.
+- Use mock providers for regression tests. Run the optional
+  [local comparison](TECHNICAL_BRIEF.md#local-decision-trial) separately
+  with Nimble and Decider 2B. Report label validity and classification
+  accuracy independently before recommending a backend.
+
 ### 0.4 — Installation, diagnosis and deployment
 
 - Package a `pyttai` executable and verify a clean install. Document local
@@ -229,6 +255,9 @@ Windows. Record passing platforms and any gaps before claiming support.
 - Confirm zero provider calls for local operations and zero calls to
   unselected providers when the selected endpoint is down. Verify raw
   input and model replies cannot trigger commands or extra writes.
+- Verify a standalone decision emits exactly one requested label on
+  success with content. Invalid replies exit 4 without emitting a label,
+  writing a file or silently switching providers.
 - Prove diagnostic redaction with synthetic secrets and verify context
   omission and missing-file policy before remote token counting.
 - Verify restart, session restore, workspace confinement and preservation
