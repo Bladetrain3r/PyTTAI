@@ -1,17 +1,16 @@
 # PyTTAI Technical Brief
 
 **Reflects**: the current development snapshot (features through v0.2.6
-plus subsequent output handling, logging, tests, and token budgeting)
+plus subsequent output handling, logging, tests, token budgeting and `:r`)
 **Companions**: `Roadmap.md` (direction), root `CHANGELIST` (per-version
 worklog), `Pychat/lmchat/docs/slash-colon-spec.md` (operator grammar)
 
 ## What PyTTAI Is
 
-A Python terminal chat client where AI is explicit: slash commands and
-operators form a small command language, and nothing reaches a language
-model unless deliberately piped there. It runs interactively or
-non-interactively (`-c` string / stdin / `.ptt` scripts) and is designed
-to compose with a real shell rather than replace one.
+PyTTAI is a shell supplement with an interactive mode. The host shell
+handles automation. PyTTAI handles model selection, conversation context
+and explicit AI requests. Both interactive and `-c` input use
+`ChatController.process_input`.
 
 ## Component Map
 
@@ -105,19 +104,18 @@ routine stderr status messages only in non-interactive mode.
   substitutes `[image omitted from history]` for all but the most
   recent image - the latest stays live for follow-ups.
 
-**Line classification** (per the slash-colon spec): `/`-prefixed lines
-are statements (parsed by `parser.py`), everything else is chat sent
-verbatim. Operators are never parsed inside chat messages. Unknown or
-reserved (`::`, `:json`) operator tokens are parse errors raised before
-any execution.
+**Line classification.** Slash commands use `parse_statement`. Chat uses
+`parse_chat_statement`, which preserves the text before the first registered
+operator. Unknown colon words in that prefix stay literal. Double quotes
+and paired single backticks protect operator examples in chat.
 
-**Operators (v0.2.4)**: `:ai [prompt]` and `:ai@provider [prompt]` -
-stateless (no conversation history in or out), chainable, output streams
-live. `@provider` resolves lazily: configured-but-unconnected providers
-are constructed on first use with no connection test; unavailability is
-a strict segment failure. The command segment must return a
-CommandResult (bare form) to feed a chain. Pipe content: TEXT verbatim,
-DATA as its plain rendering when supplied, otherwise pretty JSON.
+**Operators.** `:ai` and `:ai@provider` stream stateless responses.
+`:r path` writes UTF-8 text within the configured workspace boundary,
+displays the result if needed and passes the value on. Text pipes verbatim.
+DATA uses its plain rendering when supplied, otherwise pretty JSON.
+Chat and prompted commands can supply the initial streamed response.
+Provider registration currently tests connections at startup. A named
+`:ai@provider` can also resolve a configured provider on demand.
 
 **Invocation forms**: `/file path` = cat (images return MIME metadata,
 never base64 to the terminal); `/file path prompt` = chat-coupled turn
@@ -163,15 +161,17 @@ Flags: `-v` verbose, `-a` skip the additional active-provider test,
 
 ## Testing Approach
 
-The `Pychat/tests/` unittest suite covers clipboard handling, logging,
+The `Pychat/tests/` unittest suite covers redirects, clipboard handling, logging,
 provider responses, and token budgeting with mocks. From `Pychat`, run
 `python3 -m unittest discover -s tests`. Install `requirements.txt` first;
 tests do not require provider API keys.
 
 ## Known Limitations
 
-- `:r`/`:rr`/`:i`/`:s`/`:ss` operators are specified but land in v0.3.0;
-  pipelines currently abort on first failure.
+- `process_input` reports whether to continue the session. The CLI can exit
+  zero after parse and write errors. Propagating statement status is planned.
+- `-c -` reads trusted commands. Raw data input is proposed in the roadmap.
+- `:rr`, `:i`, `:s` and `:ss` are planned. Chains stop on failure today.
 - `/file` list input supports text files, not multimodal lists.
 - Backslash continuation works in scripts (`-c` file/stdin); interactive
   continuation is not implemented.

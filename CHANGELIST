@@ -28,7 +28,7 @@
 [x] Skip tests launch flag
 
 ## v0.2.4 - Implicit to Explicit
-See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
+See Pychat/lmchat/docs/slash-colon-spec.md for the operator grammar.
 [x] Track tokens in and out per turn to ~/.pyttai/tokens.csv; /tokenuse (alias
     /tokens) shows session totals per provider. Disable file log: token_log=false.
 [x] Explicitly specify reasoning parameter in config - optional as not all models use CoT
@@ -41,7 +41,7 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
 [x] /file three-form behavior (see spec): bare = cat (nontext returns MIME data),
     trailing prompt = chat-coupled turn with full history (kept permanently),
     :ai = stateless pipeline. List input for multifile lands in 0.2.5.
-[-] TTS dropped for focus. STT instead around 0.4/0.5: transcripts from audio,
+[-] TTS dropped for focus. STT remains a candidate: transcripts from audio,
     discuss a meeting recording in-conversation. See roadmap.
 
 ## v0.2.5 - File Ops Begin
@@ -72,7 +72,7 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
 
 ## v0.2.7 - Noninteractive Output handling
 [x] Launch parameter to suppress non-exceptional stderr output in non-interactive mode (-q)
-[ ] (UI) Currently outputs providertype:body, rather want it to reflect specific config name of provider (e.g. "grok-code" or whatever)
+[x] Chat and :ai stream labels show the configured provider name on stderr.
 
 ## v0.2.8 - Logging
 [x] Proper logger module in core (alongside user-facing stderr output).
@@ -93,7 +93,7 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
       still small - adding it after the operator machinery grows is harder.
 
 ## v0.2.9 - Tests
-[>] A unittest suite covers clipboard, logging, provider responses, and token
+[>] A unittest suite covers redirects, clipboard, logging, provider responses and token
     budgeting. Further test coverage remains:
     - Fake OpenAI-compatible SSE server fixture (the pattern already used
       in dev) so the full streaming path is covered without real keys.
@@ -103,47 +103,38 @@ See docs/slash-colon-spec.md for the operator grammar (all questions resolved).
       /persist + /persist@context + /restore, token tracking.
     - Comes AFTER logging so tests exercise the instrumented code too.
 
-## v0.3.0 - Initial Operators
-Data operators (consume/transform value) vs control operators (gate on status).
-[ ] :r / :rr - write / append running value to file
-[ ] :i - read a file into the pipeline mid-chain (read back what :r wrote)
-[ ] :s / :ss - success/failure conditionals, bash && / || semantics:
-    running status passes through skipped segments, chains left-associative
-[-] :: dropped - statements-are-lines + backslash continuation covers it; token stays reserved
-[-] /print dropped - pipeline tail renders implicitly, no literal-sink command needed
-[ ] Get good parsing patterns and predictable behaviors early. This is a wish.
+## Development work beyond 0.2.6
+[x] Pre-send token estimates, oversized-input policies and optional compaction.
 
-### v0.3.0 Decision Notes
-- Example command (success path)
-```ptt
-/file styles.css :ai@claude "Only output the corrected CSS" :r styles.css :s /persist styles.css
-```
-#### Thoughts on syntax (see docs/slash-colon-spec.md for full grammar):
-- /command must be on newlines always.
-- Commands are always command -> input -> params
-- Data operators only use the preceding output as input; control operators
-  (:s/:ss) gate the next segment on status without altering the value
-- A :s/:ss segment runs a /command fresh (like RHS of && / ||)
-- No globbing or loops to start with - don't want variables or list iteration or arrays or all the BASH boggins just yet.
-- That kind of scripting can be done via combination of actual shell and the -c flag.
+## v0.3 - Shell composition (in progress)
+[x] :r writes UTF-8 output, displays it once and passes it on.
+[x] Plain chat and prompted commands can feed operators. Quote literal
+    examples in chat with double quotes or paired single backticks.
+[x] Successful writes report the destination on stderr unless quiet.
+[ ] Separate command outcome from session exit. Propagate unrecovered
+    errors to the host shell. Decide multiline script failure policy.
+[ ] Test process status, stdout, stderr and artifacts for real CLI runs.
+[ ] Add raw text input (proposed /stdin). Preserve -c - for trusted commands.
+[ ] :rr appends the running value. Specify newline and failure behaviour.
+[ ] :i reads a file as the new running value mid-chain.
+[ ] :s / :ss gate on SUCCESS / ERROR. NOTHING skips both. Verify recovery
+    after a failed write and preserve status across skipped segments.
 
-## v0.3.1 - Probably Polish
-[ ] Config management utility (standalone assist, not full automation; not a
-    replacement for in-app /config). init / validate / doctor / list-types for
-    new-user setup, testing, experimental iteration. Reuses Config + provider
-    registry + test_connection. Delivery shape TBD (lean: main.py config <verb>).
-    See roadmap for scope + open question.
+## v0.4 - Installation and configuration (proposed)
+[ ] Package a pyttai executable and test installation from scratch.
+[ ] Connect to providers on demand. Verify offline file commands.
+[ ] Review config doctor on develop (0553203) against current main.
+[ ] Complete config setup, validation and provider discovery.
+[ ] Document and test shell recipes and provider selection.
 
-## v0.3.2-0.3.3 - Sequai (tool surface / action layer)
-[ ] /sequai@model "goal" - model produces a bounded sequence of PyTTAI commands
-    (the command registry IS the bounded list; parser is the fence). NL -> .ptt.
-    Inverse of the BBS (AI proposes actions) - kept safe by: explicit invocation,
-    recommend-first (review before run), bounded vocab/no raw shell.
-    Open: loop semantics (one-shot+retry vs observe-act), auto-run opt-in,
-    action subset. Magic Launcher/vision-driven version deferred. See roadmap.
+## v0.5-0.8 - Workflow validation and candidates
+[ ] Test saved contexts and artifacts across restarts and container mounts.
+[ ] Verify read-only inputs, writable output and denied path handling.
+[ ] Retest local vision. Evaluate speech-to-text as an input source.
+[-] Sequai dropped. The host shell and user-authored scripts own automation.
+[ ] Evaluate BBS referential memory separately from the 1.0 release criteria.
 
-## v0.4+ - Referential Memory (the BBS)
-Decisions mostly locked; see docs/bbs-design.md. Post-0.3.0 at the earliest.
+### Optional BBS scope if selected
 [ ] Persistent threaded store: "files, but threaded, persistent, cross-session"
 [ ] Commands under @variant namespace: /bbs@list /bbs@search /bbs@read
     /bbs@post /bbs@reply /bbs@archive /bbs@pin /bbs@delete
@@ -153,6 +144,12 @@ Decisions mostly locked; see docs/bbs-design.md. Post-0.3.0 at the earliest.
 [ ] @read mirrors /file's three forms (bare / chat-coupled / :ai pipeline)
 [ ] Clean-room reimplement from the existing core: keep filesystem/stdlib/
     cat-debuggable threads+index+summaries+artifacts; drop roles & swarm caps
-    for v1; defer fork/collapse and :bbs pipeline sinks
+    for the first BBS iteration; defer fork/collapse and :bbs pipeline sinks
 [ ] Cross-platform locking (existing core is fcntl/unix-only)
 [ ] Default root ~/.pyttai/bbs/, container-mountable like /sessions
+
+
+## v0.9-1.0 - Stable public interface (proposed)
+[ ] Run the release checks in Roadmap.md across supported platforms.
+[ ] Publish compatibility and migration guidance for the CLI, grammar,
+    configuration and saved formats.
