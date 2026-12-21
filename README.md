@@ -309,6 +309,7 @@ A `.ptt` script: `/commands` start a line, `#` lines are comments, and a trailin
 ```
 
 ## Other References
+- [Using PyTTAI to review PyTTAI](examples/README.md) — collect a test inventory, reproduce a CLI bug and check a model review
 - `Roadmap.md` - authoritative roadmap and current state
 - `CHANGELIST` - per-version worklog
 - `TECHNICAL_BRIEF.md` - architecture and conventions

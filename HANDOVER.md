@@ -26,7 +26,6 @@ owns automation. Sequai has been dropped from the plan.
   another implementation. It is separate from this migration.
 
 ## After Neon's review
-
 The roadmap, changelist and operator spec now prioritise explicit provider
 selection. A synthetic CLI run reproduced local failure followed by a mock
 cloud request carrying both file and context markers and exit zero. No
@@ -48,3 +47,15 @@ research/deciders/README.md. The survey is pending.
 Next implement 0.3.0 with mock provider call counters for startup probes,
 token counts and generation. A failed local selection must leave every
 unselected provider untouched. Verify offline file commands separately.
+=======
+Define multiline failure handling before implementing CLI exit status.
+Keep the continue/quit signal independent of command success. Add process
+tests that check output streams, artifacts and the exit code together.
+See the roadmap for the remaining proposed sequence.
+
+## Dogfooding examples
+
+- See `examples/README.md`, `collect.ptt` and `review-cli.ptt` under examples.
+  At 757ea50, verified five test names, both source blocks and a parse
+  error with empty stdout and exit zero. One local llama3.2:3b review
+  misquoted the loop condition. Recheck step 2 when CLI status changes.
