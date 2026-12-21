@@ -145,7 +145,14 @@ the class from `ProviderManager.PROVIDERS`. `/config key=value` supports
 nested dotted keys (`providers.claude.model=...`) and persists
 immediately. Provider objects are initialized at startup, so restart after
 changing their settings. `active_provider` selects the startup provider if
-it connected successfully.
+it connected successfully. Otherwise the first connected provider can
+remain active. This can route context and file data to an unintended
+provider. Anthropic and Gemini may receive inputs for token counting
+before generation. A budget rejection cannot undo that transmission.
+
+The 0.3.0 design separates provider registration from connection. Resolve
+the requested destination before every remote operation and fail when
+unavailable. See [Roadmap.md](Roadmap.md) for the target CLI and tests.
 
 ## Execution Modes
 
@@ -170,8 +177,14 @@ tests do not require provider API keys.
 
 - `process_input` reports whether to continue the session. The CLI can exit
   zero after parse and write errors. Propagating statement status is planned.
-- `-c -` reads trusted commands. Raw data input is proposed in the roadmap.
-- `:rr`, `:i`, `:s` and `:ss` are planned. Chains stop on failure today.
+- `-c` guesses whether an argument is a path and applies script preprocessing.
+  Both `-c -` and implicit piped input can execute commands. Planned `-f`
+  separates trusted scripts from statements and raw `/stdin` data.
+- Chains stop on failure today. Only `:rr` remains planned for 0.3.
+- Debug result logging can include payloads. Quiet mode hides some missing
+  context warnings. Text reads fall back to Latin-1 on invalid UTF-8.
+- `:r` writes directly to the destination. Streaming can expose partial
+  results before failure and incomplete chat turns can remain in history.
 - `/file` list input supports text files, not multimodal lists.
 - Backslash continuation works in scripts (`-c` file/stdin); interactive
   continuation is not implemented.

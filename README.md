@@ -22,15 +22,16 @@ response. See [non-interactive use](#non-interactive-use) for scripting limits.
 
 ### Core Principles
 
-**AI is explicit.** Output only reaches a model when you ask. A slash command on
-its own never invokes AI - you either type a chat message, add a prompt to a
-command (`/file notes.md what's missing?`), or pipe a command into the `:ai`
-operator (`/file notes.md :ai summarise`).
+**Provider choice matters.** Chat, prompted commands, `/paste` and `:ai`
+can send content to a model. Each new CLI process starts with fresh
+conversation history. Stateless `:ai` still includes configured system context.
 
-**Offline unless desired.** OpenAI-compatible API support lets you use local
-models (LM Studio, Ollama) without a cloud account or API key. Install the
-dependencies and run a local server first. Cloud API keys can be supplied in
-config or in the conventional environment variables.
+**Current privacy limits.** Startup tests configured providers, even for
+local commands. If the selected local provider fails, PyTTAI can continue
+with a connected hosted provider. That provider may receive file contents
+and preloaded context during token counting or generation. For local-only
+work, configure only local endpoints. Avoid sensitive inputs with verbose
+logging. Debug logs can contain results and `/config` can echo assigned values.
 
 **Transient unless persisted.** Conversation history is in memory unless you
 save it with `/persist@context`. Use `/persist <file>` to copy an artifact to
@@ -188,6 +189,10 @@ keys with Docker's `-e VARIABLE_NAME` option. A server on the host needs an
 address reachable from the container: `localhost` inside it refers to the
 container itself. The default container workspace boundary is `/workspace`.
 
+This interactive Docker example mounts the workspace read-only. For
+`:r`, mount a writable output directory inside `/workspace` and target
+that directory. The current startup script does not forward CLI arguments.
+
 ## Commands
 
 | Command | Aliases | What it does |
@@ -223,24 +228,32 @@ history; `:ai` runs a separate, stateless request.
 | `:r <path>` | Write the preceding output to a UTF-8 file (overwrite), display it, and pass it on. Quote paths containing spaces. |
 
 A successful `:r` prints the resolved path to stderr unless quiet mode is active.
-To discuss an operator literally in chat, use double quotes or inline code,
-for example ``Explain `example :r file.txt` :r explanation.txt``.
+To discuss an operator literally in chat, use double quotes or inline code.
+In Bash and PowerShell, single-quote the outer argument to preserve
+backticks. Here is a Bash example.
 
-The `@` selector also works on commands as a variant: `/persist@context`. More
-operators (`:i` read, `:s`/`:ss` conditionals) are specified in
-`Pychat/lmchat/docs/slash-colon-spec.md` and are planned for the 0.3 series.
+```bash
+python3 main.py -c 'Explain `example :r file.txt` :r explanation.txt'
+```
+
+For a text input path containing spaces, use the list form
+`/file ["my notes.txt"]`. Use forward slashes in Windows list paths
+because Python list literals interpret backslash escapes.
+
+The `@` selector also selects command variants such as `/persist@context`.
+Append (`:rr`) is planned. Branching belongs in the calling shell.
 
 ### Getting started
 ```
-/file document.txt summarise this for me        # file + prompt -> conversation
-/file notes.md :ai one-line summary             # pipeline, stateless
-/file notes.md :ai one-line summary :r summary.txt # display and save response
-Generate a short HTML tutorial :r tutorial.html # chat, then display and save
-/file ["a.py", "b.py"] where do these differ?   # multiple files
+/file document.txt summarise this for me
+/file notes.md :ai one-line summary
+/file notes.md :ai one-line summary :r summary.txt
+Generate a short HTML tutorial :r tutorial.html
+/file ["a.py", "b.py"] where do these differ?
 /ls **/*.py :ai which looks riskiest to refactor?
 /paste give me a bash one-liner for this
 /provider switch claude
-/persist@context worklog                         # save the conversation
+/persist@context worklog
 /exit
 ```
 
@@ -265,11 +278,20 @@ echo "What is this?" | python3 main.py -c -
 python3 main.py -c pipeline.ptt
 ```
 
-**Scripting limits.** `-c -` executes stdin as PyTTAI instructions. Only feed
-it trusted statements. To analyse logs or diffs, save them to a file and use
-`/file path :ai summarise`. Raw stdin as data is planned. A parse or write
-error can currently return exit code zero, so check stderr and verify any
-expected artifacts before relying on a run.
+**Current scripting limits**
+
+- Both `-c -` and piping into PyTTAI without flags can execute input as
+  instructions. Feed only trusted statements. For logs or diffs, save the
+  data first and use `/file path :ai summarise`.
+- `-c` treats an existing path as a script. A missing script path can
+  become a prompt. A leading `#` can cause a prompt to be skipped.
+- Parse and write errors can return zero and scripts can continue after
+  failures. Check stderr and verify fresh artifacts. Streams can be partial
+  and `:r` overwrites in place. Keep a separate copy of important files.
+
+**Planned migration.** The [roadmap](Roadmap.md) reserves `-c` for one
+statement and moves trusted scripts to `-f script.ptt` or `-f -`. Raw
+data will use `/stdin`. These new forms are unavailable in this checkout.
 
 A `.ptt` script: `/commands` start a line, `#` lines are comments, and a trailing
 `\` continues a statement onto the next line. Plain lines are chat messages.

@@ -25,9 +25,15 @@ owns automation. Sequai has been dropped from the plan.
 - Review the config doctor work on `develop` (`0553203`) before building
   another implementation. It is separate from this migration.
 
-## Next decision
+## After Neon's review
 
-Define multiline failure handling before implementing CLI exit status.
-Keep the continue/quit signal independent of command success. Add process
-tests that check output streams, artifacts and the exit code together.
-See the roadmap for the remaining proposed sequence.
+The roadmap, changelist and operator spec now prioritise explicit provider
+selection. A synthetic CLI run reproduced local failure followed by a mock
+cloud request carrying both file and context markers and exit zero. No
+live data or providers were used. The planning changes do not fix runtime
+behaviour. Scripts will stop on first error. Branching stays in the shell.
+The trusted-script migration from `-c` to `-f` is planned, not implemented.
+
+Next implement 0.3.0 with mock provider call counters for startup probes,
+token counts and generation. A failed local selection must leave every
+unselected provider untouched. Verify offline file commands separately.

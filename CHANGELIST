@@ -14,7 +14,7 @@
     - Three result states: SUCCESS / NOTHING (ran fine, no actionable
       content) / ERROR. NOTHING keeps stdout clean, note to stderr, and
       short-circuits data operators (no token spend on emptiness).
-      Drives :s/:ss in 0.3.0; resolves the grep-vs-find success question.
+      NOTHING distinguishes a successful empty search from an error.
 [X] Dockerfile entrypoint improvements and better startup sample command.
 [x] Improve error handling and debug output
     [x] Provider/API errors surface with provider name instead of failing silently
@@ -111,21 +111,37 @@ See Pychat/lmchat/docs/slash-colon-spec.md for the operator grammar.
 [x] Plain chat and prompted commands can feed operators. Quote literal
     examples in chat with double quotes or paired single backticks.
 [x] Successful writes report the destination on stderr unless quiet.
-[ ] Separate command outcome from session exit. Propagate unrecovered
-    errors to the host shell. Decide multiline script failure policy.
-[ ] Test process status, stdout, stderr and artifacts for real CLI runs.
-[ ] Add raw text input (proposed /stdin). Preserve -c - for trusted commands.
-[ ] :rr appends the running value. Specify newline and failure behaviour.
-[ ] :i reads a file as the new running value mid-chain.
-[ ] :s / :ss gate on SUCCESS / ERROR. NOTHING skips both. Verify recovery
-    after a failed write and preserve status across skipped segments.
+[-] Drop :s, :ss and :i. Use shell branching and fresh /file statements.
 
-## v0.4 - Installation and configuration (proposed)
-[ ] Package a pyttai executable and test installation from scratch.
-[ ] Connect to providers on demand. Verify offline file commands.
-[ ] Review config doctor on develop (0553203) against current main.
-[ ] Complete config setup, validation and provider discovery.
-[ ] Document and test shell recipes and provider selection.
+## v0.3.0 - Provider selection
+[ ] Add per-invocation --config and --provider. Fail on unavailable selection.
+[ ] Resolve providers lazily for all requests, including switches and token
+    counts. Test zero offline calls and zero fallback to mock cloud.
+
+## v0.3.1 - CLI modes and outcomes
+[ ] Reserve -c for one statement. Migrate trusted scripts to -f FILE or -f -.
+[ ] Reject implicit piped commands. Document the breaking change before rollout.
+[ ] Separate quit and outcome. First ERROR stops the script with nonzero
+    status. SUCCESS and NOTHING exit zero. Check process streams and artifacts.
+
+## v0.3.2 - Data input
+[ ] Add /stdin. Reject competing readers and invalid text before model use.
+[ ] Test literal command-like input, empty input, quoted paths and Windows lists.
+
+## v0.3.3 - Output integrity
+[ ] Make :r atomic. Test old file preservation, permissions and confinement.
+[ ] Specify :rr newline and partial-write behaviour, then implement append.
+[ ] Fail interrupted streams visibly and discard incomplete scripted turns.
+
+## v0.3.4 - Diagnostics and integration
+[ ] Redact config secrets and keep payloads out of file and syslog diagnostics.
+[ ] Add --no-context and required/optional preload handling, including -q.
+[ ] Exercise the CLI against a local streaming fixture with injected failures.
+
+## v0.4 - Installation, configuration and deployment
+[ ] Package a pyttai executable. Test fresh installs and shell migration.
+[ ] Review config doctor on develop (0553203), including Claude/Gemini keys.
+[ ] Verify container argument forwarding, exit status and writable mounts.
 
 ## v0.5-0.8 - Workflow validation and candidates
 [ ] Test saved contexts and artifacts across restarts and container mounts.
