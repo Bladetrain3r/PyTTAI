@@ -145,7 +145,14 @@ the class from `ProviderManager.PROVIDERS`. `/config key=value` supports
 nested dotted keys (`providers.claude.model=...`) and persists
 immediately. Provider objects are initialized at startup, so restart after
 changing their settings. `active_provider` selects the startup provider if
-it connected successfully.
+it connected successfully. Otherwise the first connected provider can
+remain active. This can route context and file data to an unintended
+provider. Anthropic and Gemini may receive inputs for token counting
+before generation. A budget rejection cannot undo that transmission.
+
+The 0.3.0 design separates provider registration from connection. Resolve
+the requested destination before every remote operation and fail when
+unavailable. See [Roadmap.md](Roadmap.md) for the target CLI and tests.
 
 ## Execution Modes
 
@@ -159,6 +166,63 @@ it connected successfully.
 Flags: `-v` verbose, `-a` skip the additional active-provider test,
 `-q` suppress routine status in non-interactive mode.
 
+### Planned process status mapping (0.3.1)
+
+Use the [exit-code contract](Roadmap.md#exit-code-contract) at the CLI
+boundary. Carry the structured outcome separately from the session
+continue/quit flag. Preserve the first failure across chat, prompted
+commands, pipelines and startup. Translate `CommandResult.code` once.
+Never classify failures by parsing stderr.
+
+- Keep argparse usage errors at 2. Split unknown provider selection (2)
+  from a configured provider failing at request time (4). Today both can
+  surface as `PROVIDER_ERROR`.
+- Preserve `TOKEN_BUDGET` (3) through the abort path. A missing required
+  preload also returns 3. An optional preload warning leaves status alone.
+- Classify workspace escape as 2 even on a redirect. Distinguish reading
+  a missing persist source (2) from failing to write its destination (5).
+- Reserve 1 for unexpected or unclassified failures. Require a test for
+  every new error code. Exercise all classes with fake providers and
+  check that quiet mode changes no status and later statements never run.
+
+## Planned decision providers
+
+Design during 0.3.0 provider registration, implement with `:decide` in
+0.3.5. Expose a decision operation taking input text, ordered candidates
+and an optional instruction. Describe support independently of chat.
+A fixed classifier advertises its vocabulary and any restrictions on
+instructions. Validate compatibility before requesting a decision.
+
+Native System One adapters can decode a structured selection or index
+using the declared backend format and the original candidate order.
+Check bounds and membership. A generator can use constrained decoding or
+an explicitly configured prompt-based adapter. Validate the complete
+choice on every path using the [operator contract](Pychat/lmchat/docs/slash-colon-spec.md#bounded-decisions).
+Do not assume every chat provider implements decisions. Keep input content
+out of diagnostics and preserve typed failures through the CLI boundary.
+
+### Local decision trial
+
+Ollama inventory checked 2026-12-21. These are candidates for evaluation.
+The names alone establish neither protocol support nor quality.
+
+| Local tag | Observed digest prefix |
+|---|---|
+| `nimble:latest` | `24e550a16a70` |
+| `hf.co/cosetoenor/decider-2b-GGUF:latest` | `db2217d471c8` |
+
+1. Verify each model's template, required interface and supported choices.
+   Record the full digest, adapter and settings for each run. Flag an
+   incompatible model explicitly. Never silently substitute a different one.
+2. Prepare the same labelled synthetic tickets for both models before
+   inference. Include clear examples, ambiguous cases with `unknown` and
+   ticket text resembling instructions. Repeat with reversed label order.
+3. Run one model at a time when the shared GPU is free. Record raw valid
+   choices, rejected responses, errors, abstentions and elapsed time.
+   Report valid choices / all trials and correct choices / all trials,
+   including changes after reordering. A valid label can still be wrong.
+   Keep live inference out of the default test suite.
+
 ## Testing Approach
 
 The `Pychat/tests/` unittest suite covers redirects, clipboard handling, logging,
@@ -170,8 +234,14 @@ tests do not require provider API keys.
 
 - `process_input` reports whether to continue the session. The CLI can exit
   zero after parse and write errors. Propagating statement status is planned.
-- `-c -` reads trusted commands. Raw data input is proposed in the roadmap.
-- `:rr`, `:i`, `:s` and `:ss` are planned. Chains stop on failure today.
+- `-c` guesses whether an argument is a path and applies script preprocessing.
+  Both `-c -` and implicit piped input can execute commands. Planned `-f`
+  separates trusted scripts from statements and raw `/stdin` data.
+- Chains stop on failure today. `:rr` and `:decide` are planned for 0.3.
+- Debug result logging can include payloads. Quiet mode hides some missing
+  context warnings. Text reads fall back to Latin-1 on invalid UTF-8.
+- `:r` writes directly to the destination. Streaming can expose partial
+  results before failure and incomplete chat turns can remain in history.
 - `/file` list input supports text files, not multimodal lists.
 - Backslash continuation works in scripts (`-c` file/stdin); interactive
   continuation is not implemented.
