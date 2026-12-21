@@ -1,12 +1,24 @@
-# PyTTAI - A Python Terminal with added AI
+# PyTTAI — AI for your shell
 #### Development snapshot
 
-## Introduction
-PyTTAI (Python Text Terminal with AI) is a terminal chat client aimed at making
-language models feel natural to use, without forcing them into your workflow.
-AI is a first-class feature but never an ambient one: nothing reaches a model
-unless you explicitly send it there. It runs interactively or non-interactively,
-and is built to compose *with* your shell rather than replace it.
+PyTTAI (Python Text Terminal with AI) is a shell supplement with an
+interactive mode. Try a prompt at the terminal, reuse it in a script and
+let your shell handle loops, scheduling and other programs.
+
+From `Pychat/` with a configured provider, try the same statement both ways.
+
+```sh
+python3 main.py -q -c 'Produce a static HTML page explaining LLMs :r Tutorial.html'
+```
+
+In an interactive session started with `python3 main.py`, enter the following statement.
+
+```text
+Produce a static HTML page explaining LLMs :r Tutorial.html
+```
+
+Both forms display the reply and overwrite `Tutorial.html` with the model's
+response. See [non-interactive use](#non-interactive-use) for scripting limits.
 
 ### Core Principles
 
@@ -24,11 +36,6 @@ config or in the conventional environment variables.
 save it with `/persist@context`. Use `/persist <file>` to copy an artifact to
 the sessions directory. In a disposable container, mount that directory to
 retain saved data; ordinary standalone files remain on disk.
-
-**A useful tool, not a brain replacement for fools.** An augmented terminal for
-the individual improving their own capabilities. Extensible, modular, and
-scriptable for automation. It is not Cursor and will not rewrite your codebase
-off a single prompt.
 
 ## Dependencies
 ### Prerequisites
@@ -221,7 +228,7 @@ for example ``Explain `example :r file.txt` :r explanation.txt``.
 
 The `@` selector also works on commands as a variant: `/persist@context`. More
 operators (`:i` read, `:s`/`:ss` conditionals) are specified in
-`Pychat/lmchat/docs/slash-colon-spec.md` and arrive in v0.3.0.
+`Pychat/lmchat/docs/slash-colon-spec.md` and are planned for the 0.3 series.
 
 ### Getting started
 ```
@@ -251,12 +258,18 @@ python3 main.py -c "/file report.md :ai summarise" > summary.txt
 # quiet status output, retaining result output
 python3 main.py -q -c "/file report.md :ai summarise" > summary.txt
 
-# stdin
+# trusted commands on stdin
 echo "What is this?" | python3 main.py -c -
 
 # script file
 python3 main.py -c pipeline.ptt
 ```
+
+**Scripting limits.** `-c -` executes stdin as PyTTAI instructions. Only feed
+it trusted statements. To analyse logs or diffs, save them to a file and use
+`/file path :ai summarise`. Raw stdin as data is planned. A parse or write
+error can currently return exit code zero, so check stderr and verify any
+expected artifacts before relying on a run.
 
 A `.ptt` script: `/commands` start a line, `#` lines are comments, and a trailing
 `\` continues a statement onto the next line. Plain lines are chat messages.
