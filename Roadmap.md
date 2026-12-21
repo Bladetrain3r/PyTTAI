@@ -210,6 +210,8 @@ This proposed statement uses a configured provider alias.
 - Buffer the decision until validated. Test valid negative labels, explicit
   abstention, unsupported choices, extra prose, interrupted replies and
   redirects. A rejected answer must never reach stdout or a later operator.
+- Use the [decider research brief](research/deciders/README.md) to compare
+  methods and identify model-specific constraints before choosing adapters.
 - Use mock providers for regression tests. Run the optional
   [local comparison](TECHNICAL_BRIEF.md#local-decision-trial) separately
   with Nimble and Decider 2B. Report label validity and classification

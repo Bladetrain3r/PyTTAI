@@ -42,6 +42,9 @@ Design the optional decision capability in 0.3.0 for planned `:decide`
 in 0.3.5. TECHNICAL_BRIEF.md records Nimble and Decider 2B tags and
 the optional comparison. Inventory verified only. No inference performed.
 
+Research starts at research/README.md. The brief for Neon is in
+research/deciders/README.md. The survey is pending.
+
 Next implement 0.3.0 with mock provider call counters for startup probes,
 token counts and generation. A failed local selection must leave every
 unselected provider untouched. Verify offline file commands separately.
