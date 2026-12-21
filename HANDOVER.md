@@ -31,3 +31,10 @@ Define multiline failure handling before implementing CLI exit status.
 Keep the continue/quit signal independent of command success. Add process
 tests that check output streams, artifacts and the exit code together.
 See the roadmap for the remaining proposed sequence.
+
+## Dogfooding examples
+
+- See `examples/README.md`, `collect.ptt` and `review-cli.ptt` under examples.
+  At 757ea50, verified five test names, both source blocks and a parse
+  error with empty stdout and exit zero. One local llama3.2:3b review
+  misquoted the loop condition. Recheck step 2 when CLI status changes.
