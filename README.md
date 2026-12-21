@@ -289,6 +289,10 @@ python3 main.py -c pipeline.ptt
   failures. Check stderr and verify fresh artifacts. Streams can be partial
   and `:r` overwrites in place. Keep a separate copy of important files.
 
+The [planned exit-code contract](Roadmap.md#exit-code-contract) starts
+with 0.3.1. Current builds still return 1 for budget aborts and can
+return 0 on errors. Avoid using the proposed codes for automation yet.
+
 **Planned migration.** The [roadmap](Roadmap.md) reserves `-c` for one
 statement and moves trusted scripts to `-f script.ptt` or `-f -`. Raw
 data will use `/stdin`. These new forms are unavailable in this checkout.

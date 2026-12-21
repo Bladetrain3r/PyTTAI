@@ -124,6 +124,11 @@ See Pychat/lmchat/docs/slash-colon-spec.md for the operator grammar.
 [ ] Separate quit and outcome. First ERROR stops the script with nonzero
     status. SUCCESS and NOTHING exit zero. Check process streams and artifacts.
 
+[ ] Map structured failures once in the CLI per Roadmap.md. Exit 1 for
+    internal errors, 2 usage/config/input/path, 3 policy, 4 provider,
+    5 output. Verify exact statuses in subprocess tests, including -q,
+    partial output and a failed write after a successful model response.
+
 ## v0.3.2 - Data input
 [ ] Add /stdin. Reject competing readers and invalid text before model use.
 [ ] Test literal command-like input, empty input, quoted paths and Windows lists.

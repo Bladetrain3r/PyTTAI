@@ -166,6 +166,25 @@ unavailable. See [Roadmap.md](Roadmap.md) for the target CLI and tests.
 Flags: `-v` verbose, `-a` skip the additional active-provider test,
 `-q` suppress routine status in non-interactive mode.
 
+### Planned process status mapping (0.3.1)
+
+Use the [exit-code contract](Roadmap.md#exit-code-contract) at the CLI
+boundary. Carry the structured outcome separately from the session
+continue/quit flag. Preserve the first failure across chat, prompted
+commands, pipelines and startup. Translate `CommandResult.code` once.
+Never classify failures by parsing stderr.
+
+- Keep argparse usage errors at 2. Split unknown provider selection (2)
+  from a configured provider failing at request time (4). Today both can
+  surface as `PROVIDER_ERROR`.
+- Preserve `TOKEN_BUDGET` (3) through the abort path. A missing required
+  preload also returns 3. An optional preload warning leaves status alone.
+- Classify workspace escape as 2 even on a redirect. Distinguish reading
+  a missing persist source (2) from failing to write its destination (5).
+- Reserve 1 for unexpected or unclassified failures. Require a test for
+  every new error code. Exercise all classes with fake providers and
+  check that quiet mode changes no status and later statements never run.
+
 ## Testing Approach
 
 The `Pychat/tests/` unittest suite covers redirects, clipboard handling, logging,

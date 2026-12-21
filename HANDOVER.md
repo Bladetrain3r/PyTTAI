@@ -34,6 +34,10 @@ live data or providers were used. The planning changes do not fix runtime
 behaviour. Scripts will stop on first error. Branching stays in the shell.
 The trusted-script migration from `-c` to `-f` is planned, not implemented.
 
+The 0.3.1 exit-code contract is documented in Roadmap.md. It remains
+unimplemented. Status 4 signals provider failure and never promises that
+repeating a request is safe.
+
 Next implement 0.3.0 with mock provider call counters for startup probes,
 token counts and generation. A failed local selection must leave every
 unselected provider untouched. Verify offline file commands separately.

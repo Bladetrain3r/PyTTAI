@@ -110,6 +110,46 @@ providers and temporary configs, without real credentials or model calls.
   prompt. Test that a failed provider switch prevents a subsequent send
   and a failed write prevents a subsequent persist.
 
+#### Exit-code contract
+
+Target for non-interactive runs from 0.3.1. **The current CLI does not
+implement this table.** The first error stops the script and determines
+the process status. Branch on the number. Diagnostic wording can change.
+
+| Exit | Outcome | Examples |
+|---|---|---|
+| 0 | Success or NOTHING | Completed work, empty search, clean `/exit` |
+| 1 | Unexpected internal failure | Unclassified exception or unmapped error |
+| 2 | Usage, configuration, input or confinement | Bad flag, parse error, unknown provider, missing input, invalid UTF-8, workspace escape |
+| 3 | Local policy stop | Token budget abort, missing required context |
+| 4 | Provider or transport failure | Connection refused, HTTP 429 or 503, timeout, empty response, interrupted model stream |
+| 5 | Output or persistence failure | Redirect, append or session write failed |
+
+Status 0 does not guarantee a new file. NOTHING skips redirects. Status 4
+identifies where failure occurred. A request may already have incurred a
+charge or streamed partial output. Only the caller can decide whether to
+retry or send the same data to another approved provider. A write failure
+after successful generation returns 5 so the caller can fix storage first.
+
+Example for the planned CLI once raw stdin lands in 0.3.2. Run in a fresh
+output directory with a captured, nonempty `changes.diff`. This Bash script
+allows one fallback only when the caller approves the backup and accepts
+possible duplicate charges. It discards streamed stdout, uses the saved
+review and preserves the final attempt’s status.
+
+```bash
+review() {
+    pyttai --provider "$1" -q -c '/stdin :ai Review :r review.md' < changes.diff > /dev/null
+}
+rc=0
+review local || rc=$?
+if [[ $rc == 4 && ${ALLOW_BACKUP:-no} == yes ]]; then
+    rc=0
+    review ollama-backup || rc=$?
+fi
+exit "$rc"
+```
+
 ### 0.3.2 — Read text as data
 
 - Read `/stdin` once. Preserve whitespace and line breaks. Empty input
